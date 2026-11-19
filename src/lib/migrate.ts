@@ -512,7 +512,16 @@ export function withOptions(
   code: string | null,
   options: ReadonlyArray<[string, string]>,
 ) {
-  const added = addPlugin(code);
+  const entries = options.map(([name, value]) => `${name}: ${value}`).join(", ");
+  let added: string | null;
+  try {
+    added = addPlugin(code);
+  } catch (error) {
+    if (options.length === 0 || !(error instanceof Error)) {
+      throw error;
+    }
+    throw new Error(`${error.message}, and add these options to islands(): { ${entries} }`);
+  }
   const base = added ?? code ?? "";
   if (options.length === 0) {
     return added;
@@ -521,16 +530,15 @@ export function withOptions(
   const plugin = at == null ? null : importOf(at, "svelte-islands/vite", "islands");
   const [call] = plugin == null || at == null ? [] : callsOf(at, plugin.local);
   if (at == null || call == null) {
-    throw new Error("can't find islands() in the Vite config, so add these options to it yourself");
+    throw new Error(`can't find islands() in the Vite config, so add these options to it yourself: { ${entries} }`);
   }
-  const entries = options.map(([name, value]) => `${name}: ${value}`).join(", ");
   const [first] = call.arguments as Array<Node>;
   if (first == null) {
     const { end } = span(call, at);
     return applied(base, [{ start: end - 1, end: end - 1, text: `{ ${entries} }` }]);
   }
   if (first.type !== "ObjectExpression") {
-    throw new Error("islands() in the Vite config takes something other than an object, so add these options to it yourself");
+    throw new Error(`islands() in the Vite config takes something other than an object, so add these options to it yourself: { ${entries} }`);
   }
   const { start } = span(first, at);
   const isEmpty = (first.properties as Array<Node>).length === 0;

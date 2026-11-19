@@ -67,3 +67,16 @@ test("simultaneous page requests share the skeleton names", async ({
   );
   expect(seen).toEqual(new Set([200]));
 });
+
+test("streamed islands arrive after the page on Workers", async ({
+  request,
+}) => {
+  const response = await request.get(`${A}/streamed`);
+  const html = await response.text();
+  const end = html.indexOf("</html>");
+  expect(end).toBeGreaterThan(0);
+  expect(html.slice(0, end)).toContain('data-island-file="~');
+  expect(html.slice(end)).toContain("slow arrived");
+  expect(html.slice(end)).toContain("quick arrived");
+  expect(html.slice(end)).not.toContain("data-island-failed");
+});

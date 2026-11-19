@@ -194,6 +194,21 @@ export default defineConfig({ plugins: [sveltekit()] });
     );
     expect(withOptions(empty, [])).toBeNull();
   });
+
+  it("finds a call the config makes conditionally", () => {
+    const conditional = `import { islands } from "svelte-islands/vite";\nexport default { plugins: [isSplit && islands()] };\n`;
+    expect(withOptions(conditional, [["viewTransitions", "true"]])).toContain(
+      "isSplit && islands({ viewTransitions: true })",
+    );
+  });
+
+  it("leaves a config alone that imports islands() from somewhere else", () => {
+    const local = `import { sveltekit } from "@sveltejs/kit/vite";\nimport { islands } from "../src/lib/vite.ts";\nexport default { plugins: [sveltekit(), islands()] };\n`;
+    expect(() => withOptions(local, [])).toThrow("already calls islands()");
+    expect(() => withOptions(local, [["viewTransitions", "true"]])).toThrow(
+      "add these options to islands(): { viewTransitions: true }",
+    );
+  });
 });
 
 describe("source files", () => {

@@ -122,6 +122,11 @@ export function vite(text: string | null, store: Store = "none") {
   if (text.includes("svelte-islands/vite")) {
     return null;
   }
+  if (/\bislands\s*\(/u.test(text)) {
+    throw new Error(
+      "the Vite config already calls islands(), but doesn't import it from svelte-islands/vite, so check it yourself",
+    );
+  }
   const call = text.indexOf("sveltekit(");
   const end = call === -1 ? -1 : closing(text, call + "sveltekit".length);
   if (end === -1) {
