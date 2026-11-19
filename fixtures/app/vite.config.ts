@@ -34,7 +34,11 @@ export default defineConfig({
       compilerOptions: { experimental: { async: isAsync } },
       serviceWorker: { register: false },
     }),
-    islands({ speculation: "prerender", viewTransitions: true }),
+    islands({
+      speculation: "prerender",
+      viewTransitions: true,
+      staticComponents: process.env.FIXTURE_STATIC !== "0",
+    }),
   ],
   resolve: {
     alias: {
