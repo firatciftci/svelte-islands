@@ -84,3 +84,7 @@ Logged once when a [shell page](../20-core-concepts/80-shell-pages.md) has data 
 ## `islands_fresh_key`
 
 Logged once when a page has a fresh island with a reader, and `src/islands.server.ts` doesn't export a `key`. Each fresh request carries a token signed with the key, so the server can trust which reader to call. Without one, each server makes up its own key, and a request that reaches a different server, or the same server after a restart, falls back to rendering the whole page. Export a long, random string as `key`, or an array of keys when you're rotating them, as [fresh readers](../20-core-concepts/90-fresh-islands.md#readers) shows.
+
+## `islands_stream_failed`
+
+The server logs the message, followed by the error, when a [streamed island](../20-core-concepts/20-islands.md#streamed) throws while rendering, or takes longer than `streamTimeout` (10 seconds by default). The page keeps the island's skeleton, and the island renders in the browser instead, so a reader still sees it, a little later. Fix the error, or if the render is just slow, raise `streamTimeout` in `islands()` in `vite.config.ts`.

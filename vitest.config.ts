@@ -8,7 +8,12 @@ function local(path: string) {
 
 export default defineConfig({
   plugins: [
-    svelte(),
+    svelte({
+      dynamicCompileOptions: ({ filename }) =>
+        filename.includes("/tests/unit/async/")
+          ? { experimental: { async: true } }
+          : undefined,
+    }),
     {
       name: "boot",
       transform(code) {

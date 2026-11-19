@@ -26,6 +26,7 @@ vi.mock("#lib/wake.js", () => {
     freshen: record("freshen"),
     reveal: record("reveal"),
     render: record("render"),
+    markupFor: () => ({ fetch: async () => "", now: () => null }),
     codeOf: (_: unknown, chunk: () => Promise<unknown>) => ({
       now: () => null,
       load: chunk,
@@ -37,8 +38,6 @@ vi.mock("#lib/wake.js", () => {
 vi.mock("#lib/runtime.js", () => ({
   freshOf: async () => null,
   holdSwaps: () => {},
-  markupNow: () => null,
-  markupOf: async () => "",
   partsOf: () => [],
 }));
 

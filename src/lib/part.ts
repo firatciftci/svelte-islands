@@ -13,8 +13,10 @@ import { unpack } from "./unpack.js";
  * - `"client"`: rendered in the browser, with a skeleton until then.
  * - `"fresh"`: rendered on the server for each visitor and fetched after the
  *   page loads, so the page itself can be cached or prerendered.
+ * - `"streamed"`: rendered on the server, where its snippet can use `await`,
+ *   and sent later in the same response, with a skeleton until it arrives.
  */
-export type Render = "server" | "deferred" | "client" | "fresh";
+export type Render = "server" | "deferred" | "client" | "fresh" | "streamed";
 
 /**
  * When an island hydrates, or when deferred or fresh HTML is fetched.

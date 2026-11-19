@@ -38,6 +38,9 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      "#slow-card": here(
+        isAsync ? "async/slow-card.svelte" : "src/lib/slow-card.svelte",
+      ),
       "#waiting": here(
         isAsync ? "async/waiting.svelte" : "src/lib/waiting.svelte",
       ),

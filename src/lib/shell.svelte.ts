@@ -3,8 +3,8 @@ import type { PageState, Part, Shell, Strategy } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
 import { mount } from "svelte";
 import { deserialize } from "./part.js";
-import { freshOf, holdSwaps, markupNow, markupOf, partsOf } from "./runtime.js";
-import { awaken, codeOf, freshen, render, reveal } from "./wake.js";
+import { freshOf, holdSwaps, partsOf } from "./runtime.js";
+import { awaken, codeOf, freshen, markupFor, render, reveal } from "./wake.js";
 
 type Context = Array<[isSymbol: boolean, name: string, value: unknown]>;
 
@@ -135,13 +135,18 @@ function activate(
 ) {
   const ownLive = (island.scope?.live.length ?? 0) > 0 ? live : null;
   const control: Control = { rouse: () => {} };
+  const state = target.dataset.islandState;
+  const isClient = state === "client";
   const strategies: Array<Strategy> =
-    island.hydrate ??
-    (island.state === "client" ? ["visible"] : ["interaction"]);
+    island.hydrate != null && !(isClient && island.hydrate.includes("never"))
+      ? island.hydrate
+      : isClient
+        ? ["visible"]
+        : ["interaction"];
   const wake: Wake = {
     part: island.part,
     key: island.key,
-    needs: partsOf(island.needs),
+    needs: partsOf(target.dataset.islandNeeds ?? island.needs),
     hydrate: () => strategies,
     reveal: island.reveal,
     options: {
@@ -162,22 +167,12 @@ function activate(
       render(target, wake, control);
     },
   };
-  const state = target.dataset.islandState;
   if (state === "fresh") {
     freshen(target, async () => freshOf(island.key), wake, control);
   } else if (state === "static") {
     awaken(target, wake, control);
   } else if (state === "deferred" && island.file != null) {
-    const { file, part } = island;
-    reveal(
-      target,
-      {
-        fetch: async () => markupOf(file, part.source, part),
-        now: () => markupNow(file, part.source),
-      },
-      wake,
-      control,
-    );
+    reveal(target, markupFor(island.file, island.part), wake, control);
   } else {
     render(target, wake, control);
   }

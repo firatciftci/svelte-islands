@@ -10,6 +10,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { render } from "svelte/server";
 import type { Snippet } from "svelte";
 import type { Adopted, Fetch, Fresh, Island, Scope, Shell } from "./part.js";
@@ -18,6 +19,7 @@ import type { Store } from "./stores.js";
 import Frame from "./frame.svelte";
 import { isPackable, pack, plainKey } from "./pack.js";
 import { coded } from "./errors.js";
+import { STREAM, SWAP } from "./inline.js";
 import {
   deserialize,
   Part,
@@ -30,7 +32,13 @@ import {
   usePacker,
 } from "./part.js";
 import { gate, REBUILD_DEFAULTS, rebuilds } from "./rebuild.js";
-import { fallback, needsOf, reading } from "./runtime.js";
+import {
+  fallback,
+  needsOf,
+  reading,
+  STREAMED,
+  trackReadsWith,
+} from "./runtime.js";
 import { outline, skeletonize } from "./skeleton.js";
 import { startTracing, traced, tracedAsync } from "./trace.js";
 
@@ -141,8 +149,12 @@ const requests = new WeakMap<
     isPersonal: boolean;
     isStreamed: boolean;
     writes: Array<Promise<unknown>>;
+    streams: Array<{ file: string; html: Promise<string> }>;
+    nonce: string | null;
   }
 >();
+const streamReads = new AsyncLocalStorage<Set<Part>>();
+trackReadsWith(() => streamReads.getStore());
 const warned = new Set<string>();
 const WARNINGS = 256;
 const PAGES = 4096;
@@ -171,6 +183,7 @@ const config: {
   shareStreamed: boolean;
   speculation: Speculation;
   viewTransitions: boolean;
+  streamTimeout: number;
 } = {
   store: null,
   memory: 64 * 1024 ** 2,
@@ -182,6 +195,7 @@ const config: {
   shareStreamed: false,
   speculation: false,
   viewTransitions: false,
+  streamTimeout: 10_000,
 };
 const state: {
   held: number;
@@ -305,6 +319,8 @@ function track(locals: object) {
       isPersonal: false,
       isStreamed: false,
       writes: [],
+      streams: [],
+      nonce: null,
     };
     requests.set(locals, found);
   }
@@ -757,7 +773,12 @@ function adopt(
   const { loaded } = origin;
   if (
     loaded == null ||
-    (origin.isInline && ssr && !isDeferred && !isFresh && module == null)
+    (origin.isInline &&
+      ssr &&
+      !isDeferred &&
+      !isFresh &&
+      mode !== "streamed" &&
+      module == null)
   ) {
     return null;
   }
@@ -776,6 +797,23 @@ function adopt(
   const shell = () =>
     shellHtml(scope.skeleton(origin.name, key, html), origin.bytes);
   const made = ((): Adopted => {
+    if (mode === "streamed") {
+      const file = `${STREAMED}${randomUUID()}`;
+      track(event.locals).streams.push({
+        file,
+        html: streamed(island, loaded.value, prefix, file),
+      });
+      return {
+        state: "deferred",
+        file,
+        needs: null,
+        isBusy: true,
+        html: shellHtml(
+          scope.skeleton(origin.name, key, () => null),
+          origin.bytes,
+        ),
+      };
+    }
     if (isFresh) {
       const collect = collector(event);
       if (collect != null) {
@@ -865,6 +903,137 @@ function adopt(
     });
   }
   return { ...made, html: wrap(island, made, made.html) };
+}
+
+async function streamed(
+  island: Island,
+  value: unknown,
+  prefix: string,
+  file: string,
+) {
+  const { part: origin, key } = island;
+  const reads = new Set<Part>();
+  const failed = (reason: unknown) => {
+    console.error(
+      coded(
+        "islands_stream_failed",
+        `The streamed island for part("${origin.name}") failed on the server, so it renders in the browser instead.`,
+      ),
+      reason,
+    );
+    return `<template data-island-for="${file}" data-island-failed></template>`;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(resolve, config.streamTimeout, null);
+  });
+  try {
+    const rendered = await Promise.race([
+      streamReads.run(reads, async () => {
+        const { body } = await render(Frame, {
+          props: { body: island.body, value },
+          context: island.context,
+          idPrefix: prefix,
+        });
+        return body;
+      }),
+      late,
+    ]);
+    if (rendered == null) {
+      return failed(
+        new Error(
+          `It took longer than streamTimeout (${String(config.streamTimeout)} ms).`,
+        ),
+      );
+    }
+    if (!origin.isPrivate && !reads.values().some((read) => read.isPrivate)) {
+      learn(origin.name, key, () => rendered);
+    }
+    return `<template data-island-for="${file}"${attribute("data-island-needs", needsOf(reads, origin))}>${rendered}</template>`;
+  } catch (error) {
+    return failed(error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+
+
+const PAGE_END = "</html>";
+
+function appended(
+  body: ReadableStream<Uint8Array>,
+  jobs: ReadonlyArray<{ file: string; html: Promise<string> }>,
+  nonce: string | null,
+) {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const reader = body.getReader();
+  const ready: Array<string> = [];
+  const script = `<script${attribute("nonce", nonce)}>`;
+  let pending = jobs.length;
+  let isPageDone = false;
+  let isBodyDone = false;
+  let isCanceled = false;
+  let seen = "";
+  let notify = () => {};
+  let reading: Promise<ReadableStreamReadResult<Uint8Array>> | null = null;
+  for (const { file, html } of jobs) {
+    void html.then((text) => {
+      pending--;
+      if (!isCanceled) {
+        ready.push(
+          `${text}${script}__svelteIslandsStream(${JSON.stringify(file)})</script>`,
+        );
+      }
+      notify();
+    });
+  }
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      for (;;) {
+        if (isPageDone && ready.length > 0) {
+          controller.enqueue(encoder.encode(ready.splice(0).join("")));
+          return;
+        }
+        if (isBodyDone && pending === 0) {
+          controller.close();
+          return;
+        }
+        reading ??= isBodyDone ? null : reader.read();
+        const changed = new Promise<null>((resolve) => {
+          notify = () => {
+            resolve(null);
+          };
+        });
+        const outcome = await Promise.race(
+          reading == null ? [changed] : [changed, reading],
+        );
+        if (outcome == null) {
+          continue;
+        }
+        reading = null;
+        if (outcome.done) {
+          isBodyDone = true;
+          isPageDone = true;
+          continue;
+        }
+        if (!isPageDone) {
+          seen = `${seen}${decoder.decode(outcome.value, { stream: true })}`
+            .slice(-PAGE_END.length * 4)
+            .toLowerCase();
+          isPageDone = seen.includes(PAGE_END);
+        }
+        controller.enqueue(outcome.value);
+        return;
+      }
+    },
+    async cancel(reason) {
+      isCanceled = true;
+      ready.length = 0;
+      await reader.cancel(reason);
+    },
+  });
 }
 
 function stash(event: RequestEvent, html: string, isEarly: boolean) {
@@ -977,49 +1146,13 @@ function crawlable({ parts, files }: { parts: Set<Part>; files: Set<string> }) {
     );
 }
 
-const SWAP = `((prefix, files) => {
-  const shared = (globalThis.__svelteIslands ??= {});
-  const early = (shared.early ??= new Map());
-  const swap = (file, html) => {
-    const target = shared.isClaiming
-      ? null
-      : document.querySelector(\`[data-island-file="\${file}"][data-island-state="deferred"]\`);
-    const shell = target?.querySelector(":scope > .island-shell");
-    if (shell == null) {
-      return;
-    }
-    const template = document.createElement("template");
-    template.innerHTML = html;
-    target.querySelector(":scope > .island-outline")?.remove();
-    shell.replaceWith(template.content);
-    target.dataset.islandState = "static";
-    target.removeAttribute("aria-busy");
-    early.delete(file);
-  };
-  for (const file of files) {
-    early.set(
-      file,
-      fetch(prefix + file).then(
-        async (response) => {
-          const html = response.ok ? await response.text() : null;
-          if (html != null && document.readyState === "loading") {
-            document.addEventListener("DOMContentLoaded", () => swap(file, html), { once: true });
-          } else if (html != null) {
-            swap(file, html);
-          }
-          return html;
-        },
-        () => null,
-      ),
-    );
-  }
-})`;
 
-function swapped(early: Set<string>) {
+
+function swapped(early: Set<string>, nonce: string | null) {
   return early.size === 0
     ? []
     : [
-        `<script>${SWAP}(${JSON.stringify([settings.prefix, [...early]])
+        `<script${attribute("nonce", nonce)}>${SWAP}(${JSON.stringify([settings.prefix, [...early]])
           .slice(1, -1)
           .replaceAll("<", String.raw`\u003c`)})</script>`,
       ];
@@ -1033,7 +1166,7 @@ function bootFiles(): Array<string> | null {
   return BOOT.startsWith("[") ? (JSON.parse(BOOT) as Array<string>) : null;
 }
 
-function rulesFor(mode: "prefetch" | "prerender") {
+function rulesFor(mode: "prefetch" | "prerender", nonce: string | null) {
   const rules = {
     [mode]: [
       {
@@ -1053,7 +1186,7 @@ function rulesFor(mode: "prefetch" | "prerender") {
       },
     ],
   };
-  return `<script type="speculationrules">${JSON.stringify(rules)}</script>`;
+  return `<script type="speculationrules"${attribute("nonce", nonce)}>${JSON.stringify(rules)}</script>`;
 }
 
 type Sent = Omit<Shell, "scope" | "context" | "page"> & {
@@ -1290,6 +1423,8 @@ function before(html: string, marker: string, text: string) {
     : `${html.slice(0, at)}${text}${html.slice(at)}`;
 }
 
+const NONCE = /<script\b[^>]*?\snonce="([^"]+)"/u;
+
 function inject(html: string, event: RequestEvent) {
   const found = requests.get(event.locals);
   if (found?.isHeaded === true) {
@@ -1297,6 +1432,7 @@ function inject(html: string, event: RequestEvent) {
   }
   if (found != null) {
     found.isHeaded = true;
+    found.nonce = NONCE.exec(html)?.[1] ?? null;
   }
   let inline = 0;
   let external = 0;
@@ -1329,13 +1465,17 @@ function injected(
   found: ReturnType<typeof requests.get>,
 ) {
   const shell = isShell && found != null ? shellOf(found.shells) : null;
+  const nonce = found?.nonce ?? null;
   const head = [
     ...(config.viewTransitions ? [VIEW_TRANSITIONS] : []),
     ...(isShell && config.speculation !== false
-      ? [rulesFor(config.speculation)]
+      ? [rulesFor(config.speculation, nonce)]
       : []),
     ...(found == null ? [] : building ? crawlable(found) : preloads(found)),
-    ...(found == null ? [] : swapped(found.early)),
+    ...(found == null ? [] : swapped(found.early, nonce)),
+    ...(found != null && found.streams.length > 0
+      ? [`<script${attribute("nonce", nonce)}>${STREAM}</script>`]
+      : []),
     ...(shell?.head ?? []),
     ...(found != null && found.statics > 0 && !isShell
       ? [`<meta name="svelte-islands-static" content="${found.statics}">`]
@@ -1857,15 +1997,31 @@ const handler: Handle = async ({ event, resolve }) => {
   const response = await resolve(event, {
     transformPageChunk: ({ html }) => inject(html, event),
   });
+  const found = requests.get(event.locals);
   if (
     !config.shareStreamed &&
-    requests.get(event.locals)?.isStreamed === true &&
+    found?.isStreamed === true &&
     !response.headers.has("cache-control")
   ) {
     response.headers.set("cache-control", "private, no-cache");
   }
   await settle(event);
-  return response;
+  if (
+    found == null ||
+    found.streams.length === 0 ||
+    response.body == null ||
+    response.headers.get("content-type")?.startsWith("text/html") !== true
+  ) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("etag");
+  return new Response(appended(response.body, found.streams, found.nonce), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 };
 
 /**
@@ -1886,6 +2042,7 @@ export function islandsHandle({
   shareStreamed = false,
   speculation = false,
   viewTransitions = false,
+  streamTimeout = 10_000,
   key = null,
   readers = {},
 }: {
@@ -1919,6 +2076,11 @@ export function islandsHandle({
   /** Adds cross-document View Transitions to every page. The default is `false`. */
   viewTransitions?: boolean;
   /**
+   * How many milliseconds a streamed island has to finish on the server before
+   * it renders in the browser instead. The default is 10,000.
+   */
+  streamTimeout?: number;
+  /**
    * Signs what a page sends with each fresh island's request, so the server
    * can render the island on its own. Give every server the same key, as a
    * long random string; pass several to accept the older ones while you
@@ -1951,6 +2113,7 @@ export function islandsHandle({
   config.shareStreamed = shareStreamed;
   config.speculation = speculation;
   config.viewTransitions = viewTransitions;
+  config.streamTimeout = streamTimeout;
   return handler;
 }
 

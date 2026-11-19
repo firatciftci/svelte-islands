@@ -18,10 +18,15 @@ import {
   load,
   loadNow,
   loadSoon,
+  markupNow,
+  markupOf,
   onIntent,
   partsOf,
   prefetch,
   schedule,
+  STREAMED,
+  streamedNow,
+  streamedOf,
   watch,
   whenWanted,
 } from "./runtime.js";
@@ -37,6 +42,15 @@ export type Code = {
 };
 
 export type Markup = { fetch: () => Promise<string>; now: () => string | null };
+
+export function markupFor(file: string, part: Part): Markup {
+  return file.startsWith(STREAMED)
+    ? { fetch: async () => streamedOf(file), now: () => streamedNow(file) }
+    : {
+        fetch: async () => markupOf(file, part.source, part),
+        now: () => markupNow(file, part.source),
+      };
+}
 
 export type Wake = {
   part: Part;
@@ -373,7 +387,12 @@ export function reveal(
     }
     stopWanting();
     place(target, html, meter);
-    rest = awaken(target, wake, control);
+    const needs = target.dataset.islandNeeds;
+    rest = awaken(
+      target,
+      needs == null ? wake : { ...wake, needs: partsOf(needs) },
+      control,
+    );
   };
   const stop = arm(
     target,

@@ -661,6 +661,10 @@ describe('inferring hydrate="never"', () => {
       isNever: true,
       why: "inferred",
     });
+    expect(inferred("", "<p>x</p>", ` render="streamed"`)).toStrictEqual({
+      isNever: true,
+      why: "inferred",
+    });
   });
 
   it("marks the server output the same way", () => {

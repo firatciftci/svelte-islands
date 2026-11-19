@@ -10,3 +10,4 @@
 <a href="/table">Table</a>
 <a href="/fresh/live">Fresh</a>
 <a href="/static">Static</a>
+<a href="/streamed">Streamed</a>

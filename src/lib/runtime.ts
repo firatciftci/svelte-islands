@@ -104,6 +104,14 @@ function keep(hash: string, value: unknown, bytes: number) {
   }
 }
 
+const asyncReads: { current: (() => Set<Part> | undefined) | null } = {
+  current: null,
+};
+
+export function trackReadsWith(found: () => Set<Part> | undefined) {
+  asyncReads.current = found;
+}
+
 export function reading<T>(run: () => T) {
   const outer = state.reads;
   const found = new Set<Part>();
@@ -144,7 +152,7 @@ export function partsOf(needs: string | null) {
  * @returns The value in a wrapper, or `null` if the part hasn't arrived.
  */
 export function peek<T>(part: Part<T>): { value: T } | null {
-  state.reads?.add(part);
+  (state.reads ?? asyncReads.current?.())?.add(part);
   if (part.loaded != null) {
     return part.loaded;
   }
@@ -210,6 +218,8 @@ function shared() {
     __svelteIslands?: {
       isClaiming?: boolean;
       early?: Map<string, Promise<string | null>>;
+      arrived?: Map<string, string | null>;
+      streamed?: Map<string, (html: string | null) => void>;
     };
   } = globalThis;
   scope.__svelteIslands ??= {};
@@ -309,6 +319,65 @@ export async function freshOf<T = unknown>(
       | Fresh<T>
       | undefined) ?? null
   );
+}
+
+export const STREAMED = "~";
+
+function arrivedOf(id: string): string | null | undefined {
+  const { arrived } = shared();
+  if (arrived?.has(id) === true) {
+    const html = arrived.get(id) ?? null;
+    arrived.delete(id);
+    return html;
+  }
+  const template = document.querySelector(
+    `template[data-island-for="${CSS.escape(id)}"]`,
+  );
+  if (!(template instanceof HTMLTemplateElement)) {
+    return undefined;
+  }
+  template.remove();
+  return template.hasAttribute("data-island-failed")
+    ? null
+    : template.innerHTML;
+}
+
+export function streamedNow(id: string) {
+  return arrivedOf(id) ?? null;
+}
+
+export async function streamedOf(id: string) {
+  const found = arrivedOf(id);
+  const failed = () =>
+    new Error(`The server couldn't finish the streamed island ${id}.`);
+  if (found !== undefined) {
+    if (found == null) {
+      throw failed();
+    }
+    return found;
+  }
+  return new Promise<string>((resolve, reject) => {
+    const waiting = (shared().streamed ??= new Map());
+    const settle = (html: string | null) => {
+      waiting.delete(id);
+      if (html == null) {
+        reject(failed());
+      } else {
+        resolve(html);
+      }
+    };
+    waiting.set(id, settle);
+    const last = () => {
+      if (waiting.get(id) === settle) {
+        settle(arrivedOf(id) ?? null);
+      }
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", last, { once: true });
+    } else {
+      last();
+    }
+  });
 }
 
 export function holdSwaps() {

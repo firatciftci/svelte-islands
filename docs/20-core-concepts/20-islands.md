@@ -64,6 +64,24 @@ You can use this for a component that cannot render on the server (a map, usuall
 
 The server still renders the island now and then to learn its skeleton. If that render throws, because your map library reached for `window`, the island falls back to a generic skeleton.
 
+## Streamed
+
+`render="streamed"` is for an island that's slow to render on the server, such as a list of recommendations behind a half-second query. Its snippet can use `await`, and the page doesn't wait for it. The server sends the page with the island's skeleton in place, keeps the response open, and sends the island's HTML at the end of the same response as soon as it's ready. A small inline script moves it into place, usually before your JavaScript has loaded:
+
+```svelte
+<Island part={data.product} render="streamed">
+  {#snippet children(product)}
+    <Recommendations items={await recommendationsFor(product.id)} />
+  {/snippet}
+</Island>
+```
+
+`await` in markup needs Svelte's [async mode](../70-appendix/50-async-mode.md). The streamed islands on a page render at the same time, and they arrive in the order they finish.
+
+A streamed island hydrates by its `hydrate` strategy, like any other. When it does, Svelte runs its `await` expressions again in the browser, so whatever the snippet awaits has to work there too (a [remote function](https://svelte.dev/docs/kit/remote-functions), say, or a helper that calls `fetch`). If the island has nothing to hydrate, the Vite plugin [infers `hydrate="never"`](30-when-islands-wake.md#never), and slow content that never changes costs no JavaScript at all.
+
+If the render throws, or takes longer than `streamTimeout` (10 seconds by default, which you can change in `islands()` in `vite.config.ts`), the island renders in the browser instead.
+
 ## Fresh
 
 `render="fresh"` is for an island whose HTML depends on the visitor (a cart, say) on a page that the server can cache or prerender. The page holds the island's skeleton, which is the same for everyone. Once the island mounts, the browser fetches that visitor's HTML, and the island then hydrates as usual, using the value it was rendered from. The fresh islands on a page share one request.
@@ -76,6 +94,7 @@ The server still renders the island now and then to learn its skeleton. If that 
 - if it's a chart or map that should be live as soon as it's visible, use `hydrate="visible"`
 - if it's long and below the fold, use `render="deferred"`, and add `hydrate="visible"` if it should be live as soon as it's visible
 - if it can't render on the server, use `render="client"`
+- if it's slow to render on the server, use `render="streamed"`
 - if it differs per visitor on a page you cache, use `render="fresh"`
 - if it never responds to anything, use `hydrate="never"`
 - if it's a table too long to hydrate in one go, use [`as="tbody"`](../30-long-content/20-long-tables.md), which needs `render="server"`

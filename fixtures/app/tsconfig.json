@@ -4,6 +4,7 @@
     "strict": true,
     "paths": {
       "#store": ["./src/lib/store.ts"],
+      "#slow-card": ["./src/lib/slow-card.svelte"],
       "#waiting": ["./src/lib/waiting.svelte"],
       "svelte-islands/devtools": ["../../src/lib/devtools.svelte"],
       "svelte-islands/sw": ["../../src/lib/sw.ts"],

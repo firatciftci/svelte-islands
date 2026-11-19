@@ -5,6 +5,8 @@ description: Show a SvelteKit page before its slow queries finish. stream() wait
 
 SvelteKit shows a page only once its `load` function returns. If `load` waits on a slow query (the reviews under a product, say), a reader who clicks a link sees the old page sit there, with no sign that anything is happening. A server `load` can return a promise instead, which SvelteKit streams to the browser. Use `stream()` to pick which values are worth waiting for, and [`Await`](40-skeletons.md#await) shows the rest with a learned skeleton until they arrive.
 
+> [!NOTE] If the slow part is an island's markup rather than its data, [`render="streamed"`](20-islands.md#streamed) is simpler: the island's snippet awaits the data it needs, and the server sends its HTML in the same response, so it shows before your JavaScript has loaded.
+
 ## `stream()`
 
 `stream()` takes an object of values and promises, and waits a short time for them:
@@ -91,9 +93,9 @@ Since `pending` already draws the header, the skeleton shouldn't draw a second o
 
 ## Caching
 
-A response that streamed has skeletons where its content should be, so a shared cache shouldn't keep it. When `stream()` hands back a promise, `handle()` sets `cache-control: private, no-cache` on the response, unless the response already has a `cache-control` header. A response whose values all settled within the budget is left alone, and you can cache it as usual.
+A response that streamed has skeletons where its content should be, so a shared cache shouldn't keep it. When `stream()` hands back a promise, the library sets `cache-control: private, no-cache` on the response, unless the response already has a `cache-control` header. A response whose values all settled within the budget is left alone, and you can cache it as usual. Streamed islands don't count, because their HTML is in the response by the time it ends.
 
-To turn this off, pass `handle({ shareStreamed: true })`.
+To turn this off, set `islands({ shareStreamed: true })` in `vite.config.ts`.
 
 ## Crawlers and readers without JavaScript
 

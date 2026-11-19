@@ -1421,7 +1421,8 @@ function isInferable(island: AST.Component) {
       (Array.isArray(attribute.value) &&
         attribute.value.length === 1 &&
         attribute.value[0]?.type === "Text" &&
-        attribute.value[0].data === "server")
+        (attribute.value[0].data === "server" ||
+          attribute.value[0].data === "streamed"))
     );
   });
 }

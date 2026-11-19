@@ -202,6 +202,8 @@ export function islands({
   speculation?: Speculation;
   /** Adds cross-document View Transitions to every page. The default is `false`. */
   viewTransitions?: boolean;
+  /** How many milliseconds a streamed island has to finish on the server before it renders in the browser instead. The default is 10,000. */
+  streamTimeout?: number;
 } = {}): Array<Plugin> {
   const modules = new Map<string, string>();
   const pages = new Map<string, string>();

@@ -7,5 +7,6 @@
     "noImplicitOverride": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src", "tests", "scripts", "*"]
+  "include": ["src", "tests", "scripts", "*"],
+  "exclude": ["tests/unit/async"]
 }

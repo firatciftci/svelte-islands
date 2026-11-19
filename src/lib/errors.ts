@@ -17,6 +17,7 @@ export const CODES = [
   "islands_no_plugin",
   "islands_shell_script",
   "islands_fresh_key",
+  "islands_stream_failed",
 ] as const;
 
 export const ERRORS =

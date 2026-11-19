@@ -31,8 +31,6 @@
     isFirstGone,
     load,
     loadNow,
-    markupNow,
-    markupOf,
     partsOf,
     peek,
     schedule,
@@ -45,6 +43,7 @@
     awaken,
     codeOf,
     freshen,
+    markupFor,
     measurer,
     reveal as revealMarkup,
   } from "./wake.js";
@@ -71,7 +70,7 @@
     part: Part<T>;
     /** Names this island when several share one part, so each has its own skeleton. */
     view?: string;
-    /** Where the HTML comes from: `"server"` (the default), `"deferred"`, `"client"`, or `"fresh"`. */
+    /** Where the HTML comes from: `"server"` (the default), `"deferred"`, `"client"`, `"fresh"`, or `"streamed"`. */
     render?: Render;
     /** When deferred HTML is fetched. The default is `"visible"`. Fresh HTML is fetched as soon as the island mounts. */
     reveal?: Strategy;
@@ -86,7 +85,7 @@
     media?: string;
     /** Fetches the data at low priority once the island is near the viewport and the browser is idle. The default is `true`. */
     prefetch?: boolean;
-    /** Renders the value. It also runs on the server, so it can't use `await`. */
+    /** Renders the value. It also runs on the server, so it can use `await` only with `render="streamed"`. */
     children: Snippet<[T]>;
     /** The island's code in its own chunk. The Vite plugin sets this. */
     code?: Chunk;
@@ -113,7 +112,8 @@
   const key = $derived(view == null ? part.name : `${part.name}:${view}`);
   const first = untrack(() => key);
   const mode = untrack(() => render);
-  const revealOn = untrack(() => reveal);
+  const isStreamed = mode === "streamed";
+  const revealOn = isStreamed ? "eager" : untrack(() => reveal);
   const isDeferred = mode === "deferred" && !origin.isPrivate;
   const isFresh = mode === "fresh";
   const ssr = mode !== "client";
@@ -129,6 +129,7 @@
         ssr &&
         !isDeferred &&
         !isFresh &&
+        !isStreamed &&
         moduleId == null
       ) {
         return null;
@@ -164,10 +165,12 @@
   });
 
   const strategies = $derived.by((): Array<Strategy> => {
-    if (hydrate != null) {
-      return strategiesOf(hydrate);
+    const isClient = !ssr || adopted?.state === "client";
+    const chosen = hydrate == null ? [] : strategiesOf(hydrate);
+    if (chosen.length > 0 && !(isClient && chosen.includes("never"))) {
+      return chosen;
     }
-    return !ssr || adopted?.state === "client" ? ["visible"] : ["interaction"];
+    return isClient ? ["visible"] : ["interaction"];
   });
 
   let isLatched = adopted != null;
@@ -244,13 +247,9 @@
       return awaken(target, wake, control);
     }
     if (adopted?.file != null) {
-      const { file } = adopted;
       return revealMarkup(
         target,
-        {
-          fetch: async () => markupOf(file, origin.source, origin),
-          now: () => markupNow(file, origin.source),
-        },
+        markupFor(adopted.file, origin),
         wake,
         control,
       );
