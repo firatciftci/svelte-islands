@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0.0
+
+### Migrating from 1.x
+
+Run `npx svelte-islands migrate` in your app. It moves the store and the other objects your `handle()` call took into `src/islands.server.ts`, moves the settings into `islands()` in `vite.config.ts`, deletes hooks files that only installed the library, unwraps `sequence(islands(), app)`, removes the `svelte-islands/styles.css` import, and moves the advanced functions to `svelte-islands/advanced`. When it can't follow a file, it leaves it alone and says what to change by hand. It's safe to run twice. [Migrating](https://firatciftci.github.io/svelte-islands/docs/appendix/migrating) walks through the same steps.
+
+### Breaking changes
+
+- the Vite plugin is required, and it's the whole setup: it installs the server's handle and the transport into SvelteKit's generated hooks and adds the stylesheet, so `handle()` from `svelte-islands/server`, `islands()` from `svelte-islands`, and the `svelte-islands/styles.css` export are gone ([setup](https://firatciftci.github.io/svelte-islands/docs/getting-started/setup))
+- objects and functions (`store`, `prepare`, `vary`, `key`, and readers) are exports of `src/islands.server.ts`, and settings are plain values passed to `islands()` in `vite.config.ts`; to install the hooks yourself, set `islands({ hooks: false })` and use `islandsHandle()` from `svelte-islands/server` and `islandsTransport()` from `svelte-islands` ([manual hooks](https://firatciftci.github.io/svelte-islands/docs/core-concepts/vite-plugin#manual-hooks))
+- `learn`, `load`, `loadNow`, `peek`, `replay`, `whenWanted`, `unroll`, and the `Want` type moved from `svelte-islands` to `svelte-islands/advanced`
+- on a page with `csr = false`, the page's own `<script>` now runs once in the browser, so its timers, fetches, and listeners run there too; islands share its live state and can call its functions, and the page's whole `data` reaches the browser; `export const islandsScript = false` in the page's module script keeps 1.x's behavior ([shell pages](https://firatciftci.github.io/svelte-islands/docs/core-concepts/shell-pages))
+- components that can never change are adopted from the server's HTML instead of hydrated, and their code leaves the first load; `islands({ staticComponents: false })` turns this off ([static components](https://firatciftci.github.io/svelte-islands/docs/core-concepts/static-components))
+
+### Added
+
+- `render="streamed"`, which sends the page with a skeleton in the island's place and streams the island's HTML into the same response when its render finishes, so a slow island doesn't hold up the page; it works with or without `experimental.async`, on Node and on Cloudflare Workers, and with Kit's CSP nonce ([streamed islands](https://firatciftci.github.io/svelte-islands/docs/core-concepts/islands#streamed))
+- readers for fresh islands: export a `reader()` from `src/islands.server.ts` and pass it to `fresh()`, and a fresh request runs only that reader and renders only that island, instead of rendering the whole page again; readers also work on prerendered pages ([readers](https://firatciftci.github.io/svelte-islands/docs/core-concepts/fresh-islands#readers))
+- `npx svelte-islands migrate`
+- an `sv` add-on, `npx sv add @svelte-islands/sv`, which adds the plugin to a new app
+- `inspect` reports the bytes of a shell page's script
+- an island whose snippet renders only static components is inferred as `hydrate="never"`
+
+### Fixed
+
+- `init` no longer prints `unchanged` for a file it didn't write, and neither `init` nor `migrate` adds a second `islands()` to a Vite config that already imports one from elsewhere
+
 ## 1.1.0
 
 ### Breaking changes
