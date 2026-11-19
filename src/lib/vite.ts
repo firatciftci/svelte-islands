@@ -482,12 +482,7 @@ export function islands({
           return fileURLToPath(new URL("static.svelte", import.meta.url));
         }
         if (id === STYLES) {
-          const found = await this.resolve(
-            "svelte-islands/styles.css",
-            path.join(root, "package.json"),
-            { skipSelf: true },
-          );
-          return found?.id ?? null;
+          return fileURLToPath(new URL("styles.css", import.meta.url));
         }
         if (id.startsWith(ALIAS)) {
           return `${ALIAS_ID}${id.slice(ALIAS.length)}`;

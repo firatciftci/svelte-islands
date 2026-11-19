@@ -223,7 +223,7 @@ type StaticRenderer = (
 
 const statics: { render: StaticRenderer | null } = { render: null };
 
-export function provideStatic(render: StaticRenderer) {
+export function provideStatic(render: StaticRenderer | null) {
   statics.render = render;
 }
 

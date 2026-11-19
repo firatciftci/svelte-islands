@@ -197,10 +197,7 @@ describe("init", () => {
     it("adds only the plugin, once", async () => {
       const first = output();
       expect(await init([root], first.io)).toBe(0);
-      expect(first.lines.out).toStrictEqual([
-        "updated: vite.config.ts",
-        "unchanged: src/islands.server.ts",
-      ]);
+      expect(first.lines.out).toStrictEqual(["updated: vite.config.ts"]);
       expect(existsSync(join(root, "src/hooks.ts"))).toBe(false);
       expect(existsSync(join(root, "src/hooks.server.ts"))).toBe(false);
       expect(existsSync(join(root, "src/islands.server.ts"))).toBe(false);

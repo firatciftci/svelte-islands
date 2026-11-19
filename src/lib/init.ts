@@ -212,7 +212,9 @@ export async function run(
     try {
       const after = step.change(before);
       if (after == null) {
-        out(`unchanged: ${step.file}`);
+        if (before != null) {
+          out(`unchanged: ${step.file}`);
+        }
         continue;
       }
       await mkdir(path.dirname(file), { recursive: true });
