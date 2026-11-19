@@ -9,3 +9,4 @@
 <a href="/inferred">Inferred</a>
 <a href="/table">Table</a>
 <a href="/fresh/live">Fresh</a>
+<a href="/static">Static</a>

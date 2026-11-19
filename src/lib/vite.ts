@@ -7,13 +7,17 @@ import type {
 } from "vite";
 import { VERSION } from "@sveltejs/kit";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Speculation } from "./server.js";
+import type { StaticFacts, StaticSite } from "./statics.js";
 import { coded } from "./errors.js";
-import { extract } from "./extract.js";
+import { digest, extract } from "./extract.js";
 import { csrRoutes } from "./routes.js";
+import { adoptStatics, componentImports, staticFacts } from "./statics.js";
 
 const ISLAND = /[/\\]__(?:island|script)-[\w-]{10}-[^/\\]+\.svelte$/u;
 const BOOT = "virtual:svelte-islands/boot";
@@ -35,6 +39,8 @@ const GENERATED_CLIENT =
 const KIT_LAYOUT =
   /[/\\]@sveltejs[/\\]kit[/\\]src[/\\]runtime[/\\]components[/\\]layout\.svelte$/u;
 const EXTENSIONS = [".ts", ".js"];
+const STATIC = "virtual:svelte-islands/static";
+const ROUTE_COMPONENT = /[/\\]\+(?:page|layout|error)(?:@[^/\\]*)?\.svelte$/u;
 
 type Context<K extends "buildStart" | "load" | "transform" | "writeBundle"> =
   ThisParameterType<HookHandler<NonNullable<Plugin[K]>>>;
@@ -165,6 +171,7 @@ function rewrite(
 export function islands({
   hooks = true,
   inline,
+  staticComponents = true,
   ...handleOptions
 }: {
   /**
@@ -175,6 +182,12 @@ export function islands({
   hooks?: boolean;
   /** Values up to this many characters stay in the page's data. The default is 4096. */
   inline?: number;
+  /**
+   * Adopts the server HTML of components that can never change instead of
+   * hydrating them, and moves their code out of the page's first load. The
+   * default is `true`.
+   */
+  staticComponents?: boolean;
   /** How many characters of parts and deferred HTML to keep in memory. The default is 64 MiB. */
   memory?: number;
   /** Limits on rerunning a page to recover a missing part, or `false` to answer 404 instead. */
@@ -204,6 +217,89 @@ export function islands({
   let boot: string | null = null;
   let isClientBuilt = false;
   let kit: Kit = kitOf([], root);
+  const facts = new Map<string, { code: string; facts: StaticFacts | null }>();
+  const sites = new Map<string, Map<string, StaticSite>>();
+
+  async function factsOf(file: string) {
+    let code: string;
+    try {
+      code = await readFile(file, "utf8");
+    } catch {
+      return null;
+    }
+    const known = facts.get(file);
+    if (known?.code === code) {
+      return known.facts;
+    }
+    const found = staticFacts(code, file);
+    facts.set(file, { code, facts: found });
+    return found;
+  }
+
+  async function isStatic(
+    file: string,
+    resolve: (source: string, importer: string) => Promise<string | null>,
+    visited: Set<string>,
+    trail: ReadonlySet<string> = new Set(),
+  ): Promise<boolean> {
+    if (
+      !file.endsWith(".svelte") ||
+      file.includes(`${path.sep}node_modules${path.sep}`) ||
+      ISLAND.test(file) ||
+      trail.has(file)
+    ) {
+      return false;
+    }
+    visited.add(file);
+    const found = await factsOf(file);
+    if (found == null) {
+      return false;
+    }
+    const inner = new Set(trail).add(file);
+    for (const source of found.components.values()) {
+      const resolved = await resolve(source, file);
+      if (
+        resolved == null ||
+        !(await isStatic(resolved, resolve, visited, inner))
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async function staticSites(
+    code: string,
+    id: string,
+    resolve: (source: string, importer: string) => Promise<string | null>,
+    watch: (file: string) => void,
+  ) {
+    const found = new Map<string, StaticSite>();
+    if (!staticComponents) {
+      return found;
+    }
+    const imports = componentImports(code, id);
+    if (imports.size === 0) {
+      return found;
+    }
+    const visited = new Set<string>();
+    if (!ROUTE_COMPONENT.test(id) && (await isStatic(id, resolve, visited))) {
+      return found;
+    }
+    for (const [local, source] of imports) {
+      const resolved = await resolve(source, id);
+      if (resolved != null && (await isStatic(resolved, resolve, visited))) {
+        const relative = path.relative(root, resolved).split(path.sep).join("/");
+        found.set(local, { source, key: digest(relative, 10) });
+      }
+    }
+    for (const file of visited) {
+      if (file !== id) {
+        watch(file);
+      }
+    }
+    return found;
+  }
 
   function own(id: string) {
     if (modules.has(id)) {
@@ -337,7 +433,17 @@ export function islands({
         const preprocess = plugins.findIndex(
           (each) => each.name === "vite-plugin-svelte:preprocess",
         );
-        plugins.splice(preprocess === -1 ? own : preprocess + 1, 0, plugin);
+        const at = preprocess === -1 ? own : preprocess + 1;
+        plugins.splice(at, 0, plugin);
+        const adopting = plugins.findIndex(
+          (each) => each.name === "svelte-islands:static",
+        );
+        if (adopting > at) {
+          const [moved] = plugins.splice(adopting, 1);
+          if (moved != null) {
+            plugins.splice(at + 1, 0, moved);
+          }
+        }
       },
       buildStart(this: Context<"buildStart">) {
         const { config, name } = this.environment;
@@ -369,6 +475,9 @@ export function islands({
         }
         if (id === CLIENT) {
           return CLIENT_ID;
+        }
+        if (id === STATIC) {
+          return fileURLToPath(new URL("static.svelte", import.meta.url));
         }
         if (id === STYLES) {
           const found = await this.resolve(
@@ -429,10 +538,24 @@ export function islands({
         filter: {
           id: { include: /\.svelte$/u, exclude: [/node_modules/u, ISLAND] },
         },
-        handler(this: Context<"transform">, code: string, id: string) {
+        async handler(this: Context<"transform">, code: string, id: string) {
           const target =
             this.environment.config.consumer === "client" ? "client" : "server";
           const name = path.relative(root, id).split(path.sep).join("/");
+          const statics = await staticSites(
+            code,
+            id,
+            async (source, importer) => {
+              const resolved = await this.resolve(source, importer);
+              return resolved == null || resolved.external === true
+                ? null
+                : (resolved.id.split("?", 1)[0] ?? null);
+            },
+            (file) => {
+              this.addWatchFile(file);
+            },
+          );
+          sites.set(`${target}:${id}`, statics);
           const extracted = extract(
             code,
             id,
@@ -440,6 +563,7 @@ export function islands({
             target,
             isServe,
             isShellPage(id),
+            new Set(statics.keys()),
           );
           if (extracted == null) {
             return null;
@@ -513,6 +637,24 @@ export function islands({
         for (const file of patched) {
           writeFileSync(file, withBoot(readFileSync(file, "utf8"), files));
         }
+      },
+    },
+    {
+      name: "svelte-islands:static",
+      enforce: "pre",
+      transform: {
+        filter: {
+          id: { include: /\.svelte$/u, exclude: [/node_modules/u, ISLAND] },
+        },
+        handler(this: Context<"transform">, code: string, id: string) {
+          const target =
+            this.environment.config.consumer === "client" ? "client" : "server";
+          const statics = sites.get(`${target}:${id}`);
+          sites.delete(`${target}:${id}`);
+          return statics == null
+            ? null
+            : adoptStatics(code, id, target, statics, STATIC);
+        },
       },
     },
     {

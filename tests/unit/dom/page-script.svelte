@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { getAllContexts, getContext } from "svelte";
+  import { getAllContexts, getContext, untrack } from "svelte";
 
   const { data }: { data: Record<string, unknown> } = $props();
 
-  let count = $state(Number(data.start));
+  let count = $state(untrack(() => Number(data.start)));
 
   function add() {
     count += 1;

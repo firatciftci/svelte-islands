@@ -1,5 +1,5 @@
 import type { Transport } from "@sveltejs/kit/hooks";
-import type { Snippet } from "svelte";
+import type { Component, Snippet } from "svelte";
 import { parse, stringify } from "devalue";
 import { coded } from "./errors.js";
 import { unpack } from "./unpack.js";
@@ -212,6 +212,21 @@ export function transportClaims() {
 
 export function provide(reader: () => Scope | null) {
   state.read = reader;
+}
+
+type StaticRenderer = (
+  component: Component<Record<string, unknown>>,
+  props: Record<string, unknown>,
+) => string;
+
+const statics: { render: StaticRenderer | null } = { render: null };
+
+export function provideStatic(render: StaticRenderer) {
+  statics.render = render;
+}
+
+export function staticRenderer() {
+  return statics.render;
 }
 
 export function scope() {

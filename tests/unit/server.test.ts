@@ -1084,7 +1084,7 @@ describe("pages without SvelteKit's client", () => {
     const resolve = vi.fn(async () => new Response("page"));
     await handler({
       event,
-      resolve: async (inner, options) => handler({ event: inner, resolve: async (again) => resolve(again, options) }),
+      resolve: async (inner) => handler({ event: inner, resolve }),
     });
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledTimes(1);

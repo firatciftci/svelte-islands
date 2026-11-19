@@ -22,6 +22,7 @@ import {
   deserialize,
   Part,
   provide,
+  provideStatic,
   quietly,
   serialize,
   settings,
@@ -135,6 +136,7 @@ const requests = new WeakMap<
     early: Set<string>;
     shells: Array<Shell>;
     islands: number;
+    statics: number;
     isHeaded: boolean;
     isPersonal: boolean;
     isStreamed: boolean;
@@ -298,6 +300,7 @@ function track(locals: object) {
       early: new Set(),
       shells: [],
       islands: 0,
+      statics: 0,
       isHeaded: false,
       isPersonal: false,
       isStreamed: false,
@@ -924,6 +927,16 @@ provide(() => {
   return scope;
 });
 
+const MARKERS = /<!--(?:\[(?:!|-?\d+)?|\]|\$\w*)?-->/gu;
+
+provideStatic((component, props) => {
+  const event = current();
+  if (event != null) {
+    track(event.locals).statics++;
+  }
+  return render(component, { props }).body.replaceAll(MARKERS, "");
+});
+
 function gatheredBy(event: RequestEvent) {
   const token = event.request.headers.get(FRESH);
   return token == null ? null : (gathering.get(token) ?? null);
@@ -1324,6 +1337,9 @@ function injected(
     ...(found == null ? [] : building ? crawlable(found) : preloads(found)),
     ...(found == null ? [] : swapped(found.early)),
     ...(shell?.head ?? []),
+    ...(found != null && found.statics > 0 && !isShell
+      ? [`<meta name="svelte-islands-static" content="${found.statics}">`]
+      : []),
   ];
   return before(
     before(html, "</head>", head.join("")),

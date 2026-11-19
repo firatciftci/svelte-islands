@@ -1356,12 +1356,12 @@ export const LIVE_NODES: Record<string, string> = {
 export const LIVE_SOURCE =
   /^(?:\$app\/|svelte(?:-islands)?(?:\/|$))|\.svelte(?:\.[jt]s)?$/u;
 
-function liveMarkup(node: Node): string | null {
+function liveMarkup(node: Node, statics: ReadonlySet<string>): string | null {
   const known = LIVE_NODES[node.type];
   if (known != null) {
     return `it uses ${known}`;
   }
-  if (isComponent(node)) {
+  if (isComponent(node) && !statics.has(node.name)) {
     return `it renders <${node.name}>`;
   }
   if (node.type === "SvelteElement" && (node.tag as Node).type !== "Literal") {
@@ -1371,7 +1371,7 @@ function liveMarkup(node: Node): string | null {
     return `it has an ${node.name as string} handler`;
   }
   for (const child of children(node)) {
-    const found = liveMarkup(child);
+    const found = liveMarkup(child, statics);
     if (found != null) {
       return found;
     }
@@ -1379,14 +1379,18 @@ function liveMarkup(node: Node): string | null {
   return null;
 }
 
-function whyLive(snippet: AST.SnippetBlock, analysis: Analysis) {
+function whyLive(
+  snippet: AST.SnippetBlock,
+  analysis: Analysis,
+  statics: ReadonlySet<string>,
+) {
   for (const capture of analysis.captures.values()) {
     if (capture.kind !== "local" || capture.isMutable !== false) {
       return `it reads ${capture.name}, which can change`;
     }
   }
   for (const [local, imported] of analysis.imports) {
-    if (LIVE_SOURCE.test(imported.source)) {
+    if (!statics.has(local) && LIVE_SOURCE.test(imported.source)) {
       return `it uses ${local} from ${imported.source}`;
     }
   }
@@ -1396,7 +1400,7 @@ function whyLive(snippet: AST.SnippetBlock, analysis: Analysis) {
     }
   }
   for (const body of [snippet, ...analysis.copies]) {
-    const found = liveMarkup(asNode(body.body));
+    const found = liveMarkup(asNode(body.body), statics);
     if (found != null) {
       return found;
     }
@@ -1725,6 +1729,7 @@ export function extract(
   target: "client" | "server",
   isDev = false,
   isShellPage = false,
+  statics: ReadonlySet<string> = new Set(),
 ): Extracted | null {
   if (!code.includes("svelte-islands")) {
     return null;
@@ -1807,7 +1812,7 @@ export function extract(
     isInstanced ||= instanceName != null && analysis.captures.size > 0;
     const nameEnd = island.start + 1 + island.name.length;
     if (isInferable(island)) {
-      const why = whyLive(located.snippet, analysis);
+      const why = whyLive(located.snippet, analysis, statics);
       if (why == null) {
         page.appendLeft(nameEnd, ` hydrate="never"`);
         inferred.push(`${name}:${line}`);

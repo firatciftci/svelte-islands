@@ -131,16 +131,16 @@ describe("the Vite plugin", () => {
     ]);
   });
 
-  it("gives each island its own module, and leaves files without islands alone", () => {
+  it("gives each island its own module, and leaves files without islands alone", async () => {
     const root = scratch();
     const main = built(root);
     const context = { environment: environment("client"), warn: vi.fn() };
     const page = path.join(root, "src/routes/+page.svelte");
-    const result = call(main, "transform", context, PAGE, page);
+    const result = await call(main, "transform", context, PAGE, page);
     expect(result).toMatchObject({ code: expect.stringContaining("module=") });
     expect(context.warn).not.toHaveBeenCalled();
     expect(
-      call(
+      await call(
         main,
         "transform",
         context,
@@ -150,11 +150,11 @@ describe("the Vite plugin", () => {
     ).toBeNull();
   });
 
-  it("writes the boot's files into the server build once the client build knows them", () => {
+  it("writes the boot's files into the server build once the client build knows them", async () => {
     const root = scratch();
     const main = built(root);
     const page = path.join(root, "src/routes/+page.svelte");
-    call(
+    await call(
       main,
       "transform",
       { environment: environment("server"), warn: vi.fn() },
@@ -204,10 +204,10 @@ describe("the Vite plugin", () => {
     );
   });
 
-  it("warns, and emits no boot, when the client build doesn't split code", () => {
+  it("warns, and emits no boot, when the client build doesn't split code", async () => {
     const root = scratch();
     const main = built(root);
-    call(
+    await call(
       main,
       "transform",
       { environment: environment("server"), warn: vi.fn() },
@@ -226,7 +226,7 @@ describe("the Vite plugin", () => {
     expect(client.emitFile).not.toHaveBeenCalled();
   });
 
-  it("says once in dev which islands never hydrate", () => {
+  it("says once in dev which islands never hydrate", async () => {
     const root = scratch();
     const plugins = islands();
     const main = named(plugins, "svelte-islands");
@@ -243,9 +243,9 @@ describe("the Vite plugin", () => {
     };
     const page = path.join(root, "src/routes/+page.svelte");
     const quiet = `<script>\n  import { Island } from "svelte-islands";\n\n  let { data } = $props();\n</script>\n\n<Island part={data.rows}>\n  {#snippet children(rows)}\n    <p>{rows.length} rows</p>\n  {/snippet}\n</Island>\n`;
-    call(main, "transform", context, quiet, page);
-    call(main, "transform", context, quiet, page);
-    call(
+    await call(main, "transform", context, quiet, page);
+    await call(main, "transform", context, quiet, page);
+    await call(
       main,
       "transform",
       context,
@@ -270,7 +270,7 @@ describe("the Vite plugin", () => {
     const builder = { environments: { client }, build };
     await call(shellBuild, "buildApp", {}, builder);
     expect(build).not.toHaveBeenCalled();
-    call(
+    await call(
       main,
       "transform",
       { environment: environment("server"), warn: vi.fn() },
@@ -288,6 +288,56 @@ describe("the Vite plugin", () => {
     });
     await call(shellBuild, "buildApp", {}, builder);
     expect(build).not.toHaveBeenCalled();
+  });
+
+  it("adopts static components, and leaves the rest and static components' own files alone", async () => {
+    const root = scratch();
+    const lib = path.join(root, "src/lib");
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(
+      path.join(lib, "Card.svelte"),
+      `<script lang="ts">\n  import Badge from "./Badge.svelte";\n  const { title }: { title: string } = $props();\n</script>\n\n<h2>{title}</h2><Badge />\n`,
+    );
+    writeFileSync(path.join(lib, "Badge.svelte"), "<span>new</span>\n");
+    writeFileSync(
+      path.join(lib, "Counter.svelte"),
+      "<script>\n  let count = $state(0);\n</script>\n\n<button onclick={() => count++}>{count}</button>\n",
+    );
+    const plugins = islands();
+    const main = named(plugins, "svelte-islands");
+    const adopt = named(plugins, "svelte-islands:static");
+    call(main, "configResolved", {}, { root, command: "build", plugins });
+    const watched: Array<string> = [];
+    const context = (consumer: "client" | "server") => ({
+      environment: environment(consumer),
+      warn: vi.fn(),
+      addWatchFile: (file: string) => watched.push(file),
+      resolve: async (source: string, importer: string) => ({
+        id: path.resolve(path.dirname(importer), source.replace("$lib", lib)),
+      }),
+    });
+    const page = path.join(root, "src/routes/+page.svelte");
+    const code = `<script lang="ts">\n  import Card from "$lib/Card.svelte";\n  import Counter from "$lib/Counter.svelte";\n</script>\n\n<Card title="Hello" />\n<Counter />\n`;
+    for (const consumer of ["server", "client"] as const) {
+      expect(await call(main, "transform", context(consumer), code, page)).toBeNull();
+    }
+    const client = await call(adopt, "transform", context("client"), code, page);
+    expect(client).toMatchObject({
+      code: expect.stringContaining('load={() => import("$lib/Card.svelte")}'),
+    });
+    expect(String((client as { code: string }).code)).toContain("<Counter />");
+    expect(watched).toContain(path.join(lib, "Badge.svelte"));
+    expect(await call(adopt, "transform", context("server"), code, page)).toMatchObject({
+      code: expect.stringContaining("component={Card}"),
+    });
+    const card = path.join(lib, "Card.svelte");
+    await call(main, "transform", context("client"), readFileSync(card, "utf8"), card);
+    expect(await call(adopt, "transform", context("client"), readFileSync(card, "utf8"), card)).toBeNull();
+    const off = islands({ staticComponents: false });
+    const offMain = named(off, "svelte-islands");
+    call(offMain, "configResolved", {}, { root, command: "build", plugins: off });
+    await call(offMain, "transform", context("client"), code, page);
+    expect(await call(named(off, "svelte-islands:static"), "transform", context("client"), code, page)).toBeNull();
   });
 
   it("installs the handle and the transport into Kit's generated modules", () => {
