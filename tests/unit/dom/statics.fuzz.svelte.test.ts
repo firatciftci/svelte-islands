@@ -87,7 +87,8 @@ function use(draw: Draw, leaves: number, item: string | null) {
   ]);
   const count = pick(draw, ["count={data.count}", "count={3}", ""]);
   const items = pick(draw, ["items={data.items}", ""]);
-  return `<Leaf${leaf} ${title} ${count} ${items} />`;
+  const spread = pick(draw, ["", "{...data}"]);
+  return `<Leaf${leaf} ${spread} ${title} ${count} ${items} />`;
 }
 
 function pageSource(draw: Draw, leaves: number) {
