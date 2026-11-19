@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { parse } from "svelte/compiler";
 import { coded } from "./errors.js";
 
-type Node = { type: string; start: number; end: number } & Record<
+export type Node = { type: string; start: number; end: number } & Record<
   string,
   unknown
 >;
@@ -94,11 +94,11 @@ const RUNES = new Set([
   "$host",
 ]);
 
-function asNode(value: object): Node {
+export function asNode(value: object): Node {
   return value as Node;
 }
 
-function nodesOf(values: ReadonlyArray<object>): Array<Node> {
+export function nodesOf(values: ReadonlyArray<object>): Array<Node> {
   return values.map((value) => asNode(value));
 }
 
@@ -106,7 +106,7 @@ function isSnippetBlock(node: Node): node is Node & AST.SnippetBlock {
   return node.type === "SnippetBlock";
 }
 
-function isComponent(node: Node): node is Node & AST.Component {
+export function isComponent(node: Node): node is Node & AST.Component {
   return node.type === "Component";
 }
 
@@ -116,7 +116,7 @@ function isElement(
   return node.type === "RegularElement" || node.type === "SvelteElement";
 }
 
-function isNode(value: unknown): value is Node {
+export function isNode(value: unknown): value is Node {
   return (
     typeof value === "object" &&
     value != null &&
@@ -124,7 +124,7 @@ function isNode(value: unknown): value is Node {
   );
 }
 
-function children(node: Node): Array<Node> {
+export function children(node: Node): Array<Node> {
   const found: Array<Node> = [];
   for (const [key, value] of Object.entries(node)) {
     if (SKIPPED_KEYS.has(key)) {
@@ -1191,7 +1191,7 @@ function styledElement(
   );
 }
 
-function fresh(base: string, code: string) {
+export function fresh(base: string, code: string) {
   let name = base;
   while (
     new RegExp(
@@ -1331,7 +1331,7 @@ const CHANGING_GLOBALS = new Set([
   ...RUNES,
 ]);
 
-const LIVE_NODES: Record<string, string> = {
+export const LIVE_NODES: Record<string, string> = {
   OnDirective: "an on: directive",
   BindDirective: "a binding",
   UseDirective: "an action",
@@ -1353,7 +1353,7 @@ const LIVE_NODES: Record<string, string> = {
   SvelteFragment: "<svelte:fragment>",
 };
 
-const LIVE_SOURCE =
+export const LIVE_SOURCE =
   /^(?:\$app\/|svelte(?:-islands)?(?:\/|$))|\.svelte(?:\.[jt]s)?$/u;
 
 function liveMarkup(node: Node): string | null {
@@ -1420,6 +1420,18 @@ function isInferable(island: AST.Component) {
         attribute.value[0].data === "server")
     );
   });
+}
+
+function rendersFresh(island: AST.Component) {
+  return island.attributes.some(
+    (attribute) =>
+      attribute.type === "Attribute" &&
+      attribute.name === "render" &&
+      Array.isArray(attribute.value) &&
+      attribute.value.length === 1 &&
+      attribute.value[0]?.type === "Text" &&
+      attribute.value[0].data === "fresh",
+  );
 }
 
 function shorthandText(
@@ -1505,6 +1517,7 @@ function scopeObject(
   captures: Analysis["captures"],
   value: string,
   instance: string | null,
+  script: string | null,
 ) {
   const members: Array<string> = [];
   for (const [name, capture] of captures) {
@@ -1517,8 +1530,14 @@ function scopeObject(
     const own = [...captures.values()]
       .filter((capture) => capture.kind === "template")
       .map((capture) => capture.name);
+    const live =
+      script == null
+        ? []
+        : [...captures.values()]
+            .filter((capture) => capture.kind === "local")
+            .map((capture) => capture.name);
     members.push(
-      `[Symbol.for("svelte-islands:scope")]: { instance: ${instance}, own: ${JSON.stringify(own)} }`,
+      `[Symbol.for("svelte-islands:scope")]: { instance: ${instance}, own: ${JSON.stringify(own)}, script: ${JSON.stringify(live.length === 0 ? null : script)}, live: ${JSON.stringify(live)} }`,
     );
   }
   return `{ ${members.join(", ")} }`;
@@ -1531,7 +1550,7 @@ function headerEnd(snippet: AST.SnippetBlock, code: string) {
   return code.indexOf("}", code.indexOf(")", from)) + 1;
 }
 
-function digest(text: string, length: number) {
+export function digest(text: string, length: number) {
   return createHash("sha256").update(text).digest("base64url").slice(0, length);
 }
 
@@ -1683,6 +1702,8 @@ export type Extracted = {
   code: string;
   map: ReturnType<MagicString["generateMap"]>;
   modules: Array<{ id: string; file: string; source: string }>;
+  script: { id: string; file: string; source: string } | null;
+  scriptSkipped: string | null;
   warnings: Array<string>;
   inferred: Array<string>;
 };
@@ -1703,6 +1724,7 @@ export function extract(
   name: string,
   target: "client" | "server",
   isDev = false,
+  isShellPage = false,
 ): Extracted | null {
   if (!code.includes("svelte-islands")) {
     return null;
@@ -1712,6 +1734,11 @@ export function extract(
   if (islands.size === 0) {
     return null;
   }
+  const scriptBlocker = isShellPage ? scriptProblem(root) : "not a shell page";
+  const scriptId =
+    scriptBlocker == null ? digest(`${name}:script`, 12) : null;
+  const live = new Map<string, boolean>();
+  const freshBodies: Array<[id: string, file: string]> = [];
   const isServer = target === "server";
   const compounds = scopedCompounds(root.css);
   const isTypeScript = [root.instance, root.module].some((script) =>
@@ -1771,7 +1798,12 @@ export function extract(
     const scope =
       analysis.captures.size === 0
         ? ""
-        : ` scope={${scopeObject(analysis.captures, valueName, instanceName)}}`;
+        : ` scope={${scopeObject(analysis.captures, valueName, instanceName, scriptId)}}`;
+    for (const capture of analysis.captures.values()) {
+      if (capture.kind === "local") {
+        live.set(capture.name, (live.get(capture.name) ?? false) || capture.isWritten);
+      }
+    }
     isInstanced ||= instanceName != null && analysis.captures.size > 0;
     const nameEnd = island.start + 1 + island.name.length;
     if (isInferable(island)) {
@@ -1784,7 +1816,7 @@ export function extract(
         page.appendLeft(nameEnd, ` why={${JSON.stringify(why ?? "inferred")}}`);
       }
     }
-    if (isServer) {
+    if (isServer && !rendersFresh(island)) {
       page.appendLeft(nameEnd, ` module="${id}"${scope}`);
       modules.push({ id, file: "", source: "" });
       return true;
@@ -1807,6 +1839,11 @@ export function extract(
     const slash = filename.lastIndexOf("/") + 1;
     const file = `${filename.slice(0, slash)}__island-${digest(source, 10)}-${filename.slice(slash)}`;
     modules.push({ id, file, source });
+    if (isServer) {
+      freshBodies.push([id, file]);
+      page.appendLeft(nameEnd, ` module="${id}"${scope}`);
+      return true;
+    }
     for (const copy of analysis.copies) {
       prunable.add(copy);
     }
@@ -1845,11 +1882,22 @@ export function extract(
           code,
           map: page.generateMap({ hires: true }),
           modules,
+          script: null,
+          scriptSkipped: null,
           warnings,
           inferred,
         }
       : null;
   }
+  const hasLive = live.size > 0;
+  const script =
+    scriptId == null || !hasLive || root.instance == null
+      ? null
+      : isServer
+        ? { id: scriptId, file: "", source: "" }
+        : scriptModule(code, filename, root, scriptId, live);
+  const scriptSkipped =
+    isShellPage && hasLive && scriptBlocker != null ? scriptBlocker : null;
   if (!isServer) {
     pruneSnippets(prunable, root, page, removed);
     pruneImports(moved, root, code, page, removed);
@@ -1860,13 +1908,162 @@ export function extract(
       `\nconst ${instanceName} = {};\n`,
     );
   }
+  if (freshBodies.length > 0) {
+    const register = fresh("registerFresh", code);
+    const entries = freshBodies
+      .map(([id, file]) => `${JSON.stringify(id)}: () => import(${JSON.stringify(file)})`)
+      .join(", ");
+    const lines = `\nimport { registerFresh as ${register} } from "svelte-islands/server";\n${register}({ ${entries} });\n`;
+    if (root.module == null) {
+      page.prepend(
+        `<script module${isTypeScript ? ' lang="ts"' : ""}>${lines}</script>\n\n`,
+      );
+    } else {
+      page.appendLeft(asNode(root.module.content).end, lines);
+    }
+  }
   return {
     code: page.toString(),
     map: page.generateMap({ hires: true, source: filename }),
     modules,
+    script,
+    scriptSkipped,
     warnings,
     inferred,
   };
+}
+
+const SERVER_ONLY = /(?:^|\/)server(?:\/|$)|\.server(?:\.|$)/u;
+const BLOCKED_IMPORTS = new Map([
+  ["$app/navigation", "it imports $app/navigation, which needs SvelteKit's client"],
+  ["$app/forms", "it imports $app/forms, which needs SvelteKit's client"],
+  ["$app/server", "it imports $app/server, which only runs on the server"],
+]);
+export const STYLESHEET = /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss)(?:\?.*)?$/u;
+
+function hasTopLevelAwait(node: Node): boolean {
+  if (node.type === "AwaitExpression" || (node.type === "ForOfStatement" && node.await === true)) {
+    return true;
+  }
+  if (isFunction(node) || node.type === "ClassDeclaration" || node.type === "ClassExpression") {
+    return false;
+  }
+  return children(node).some((child) => hasTopLevelAwait(child));
+}
+
+function optsOut(root: AST.Root) {
+  for (const statement of nodesOf(root.module?.content.body ?? [])) {
+    if (statement.type !== "ExportNamedDeclaration" || !isNode(statement.declaration)) {
+      continue;
+    }
+    const declaration = statement.declaration;
+    if (declaration.type !== "VariableDeclaration") {
+      continue;
+    }
+    for (const declarator of declaration.declarations as Array<Node>) {
+      const id = declarator.id as Node;
+      const init = declarator.init as Node | null;
+      if (id.type === "Identifier" && id.name === "islandsScript" && init?.type === "Literal" && init.value === false) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function bindsThis(node: Node): boolean {
+  if (node.type === "BindDirective" && node.name === "this") {
+    return true;
+  }
+  return children(node).some((child) => bindsThis(child));
+}
+
+function scriptProblem(root: AST.Root): string | null {
+  if (root.instance == null) {
+    return "it has no script";
+  }
+  if (optsOut(root)) {
+    return "it sets islandsScript = false";
+  }
+  if (bindsThis(asNode(root.fragment))) {
+    return "it uses bind:this, and the page's markup doesn't exist in the browser";
+  }
+  for (const script of [root.module, root.instance]) {
+    for (const statement of nodesOf(script?.content.body ?? [])) {
+      if (statement.type === "ImportDeclaration" && statement.importKind !== "type") {
+        const source = (statement.source as Node).value as string;
+        const blocked = BLOCKED_IMPORTS.get(source);
+        if (blocked != null) {
+          return blocked;
+        }
+        if (source.startsWith("$env/") && source.includes("private")) {
+          return `it imports ${source}, which only runs on the server`;
+        }
+        if (SERVER_ONLY.test(source)) {
+          return `it imports ${source}, which only runs on the server`;
+        }
+      }
+    }
+  }
+  if (hasTopLevelAwait(asNode(root.instance.content))) {
+    return "its script uses await outside a function";
+  }
+  return null;
+}
+
+function scriptModule(
+  code: string,
+  filename: string,
+  root: AST.Root,
+  id: string,
+  live: ReadonlyMap<string, boolean>,
+) {
+  const instance = root.instance;
+  if (instance == null) {
+    return null;
+  }
+  const content = asNode(instance.content);
+  const getContext = fresh("getContext", code);
+  const getAllContexts = fresh("getAllContexts", code);
+  const value = fresh("value", code);
+  const members: Array<string> = [];
+  for (const [name, isWritten] of live) {
+    members.push(`get ${name}() { return ${name}; }`);
+    if (isWritten) {
+      members.push(`set ${name}(${value}) { ${name} = ${value}; }`);
+    }
+  }
+  const open = code.slice(instance.start, content.start);
+  const composed = [
+    root.module == null ? "" : code.slice(root.module.start, root.module.end),
+    `${open}\nimport { getContext as ${getContext}, getAllContexts as ${getAllContexts} } from "svelte";${code.slice(content.start, content.end)}\n${getContext}(Symbol.for("svelte-islands:expose"))?.({ ${members.join(", ")} }, ${getAllContexts}());\n</script>\n`,
+  ].join("\n");
+  const parsed = parse(composed, { modern: true, filename });
+  const text = new MagicString(composed);
+  const used = usedNames(parsed, []);
+  for (const script of [parsed.module, parsed.instance]) {
+    for (const statement of nodesOf(script?.content.body ?? [])) {
+      if (statement.type !== "ImportDeclaration" || statement.importKind === "type") {
+        continue;
+      }
+      const source = statement.source as Node;
+      const specifiers = statement.specifiers as Array<Node>;
+      if (specifiers.length === 0) {
+        if (STYLESHEET.test(source.value as string)) {
+          removeLine(statement, composed, text);
+        }
+        continue;
+      }
+      if (source.value === "$app/state") {
+        text.overwrite(source.start, source.end, JSON.stringify("svelte-islands/shell"));
+      }
+      pruneImport(statement, (local) => (used.get(local) ?? 0) > 0, composed, text);
+    }
+  }
+  const source = text.toString();
+  const slash = filename.lastIndexOf("/") + 1;
+  const file = `${filename.slice(0, slash)}__script-${digest(source, 10)}-${filename.slice(slash)}`;
+  return { id, file, source };
 }
 
 function isRemoved(start: number, removed: Array<[number, number]>) {

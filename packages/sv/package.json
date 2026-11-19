@@ -1,0 +1,37 @@
+{
+  "name": "@svelte-islands/sv",
+  "version": "2.0.0",
+  "description": "The sv add-on for svelte-islands: npx sv add @svelte-islands/sv",
+  "keywords": [
+    "sv-add",
+    "svelte",
+    "sveltekit",
+    "islands"
+  ],
+  "license": "MIT",
+  "author": "Firat Ciftci <2052855+firatciftci@users.noreply.github.com>",
+  "homepage": "https://firatciftci.github.io/svelte-islands/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/firatciftci/svelte-islands.git",
+    "directory": "packages/sv"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./dist/index.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown src/index.ts --format esm --dts false"
+  },
+  "peerDependencies": {
+    "sv": "^1.5.0"
+  }
+}

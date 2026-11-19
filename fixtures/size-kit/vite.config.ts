@@ -13,10 +13,6 @@ export default defineConfig({
       adapter: { name: "size", adapt: () => {} },
       files: {
         routes: process.env.SIZE_ISLAND === "0" ? "src/plain" : "src/routes",
-        hooks: {
-          universal:
-            process.env.SIZE_TRANSPORT === "0" ? "src/without" : "src/hooks",
-        },
       },
     }),
     process.env.SIZE_PLUGIN === "1" && islands(),
@@ -25,6 +21,7 @@ export default defineConfig({
     alias: {
       "svelte-islands/server": library("server.ts"),
       "svelte-islands/shell": library("shell.svelte.ts"),
+      "svelte-islands/styles.css": library("styles.css"),
       "svelte-islands": library("index.ts"),
     },
   },

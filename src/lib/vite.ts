@@ -5,26 +5,36 @@ import type {
   Plugin,
   Rollup,
 } from "vite";
+import { VERSION } from "@sveltejs/kit";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import type { RebuildOptions } from "./rebuild.js";
+import type { Speculation } from "./server.js";
 import { coded } from "./errors.js";
 import { extract } from "./extract.js";
 import { csrRoutes } from "./routes.js";
 
-const ISLAND = /[/\\]__island-[\w-]{10}-[^/\\]+\.svelte$/u;
+const ISLAND = /[/\\]__(?:island|script)-[\w-]{10}-[^/\\]+\.svelte$/u;
 const BOOT = "virtual:svelte-islands/boot";
 const BOOT_ID = "\0svelte-islands:boot";
 const ALIAS = "virtual:svelte-islands/island/";
 const ALIAS_ID = "\0svelte-islands:island:";
+const SCRIPT = "virtual:svelte-islands/script/";
+const SCRIPT_ID = "\0svelte-islands:script:";
 const SENTINEL = "__svelte_islands_boot__";
 const ROUTE_FILE = /[/\\]\+(?:page|layout)[^/\\]*$/u;
-const HOOKS = [
-  "src/hooks.ts",
-  "src/hooks.js",
-  "src/hooks/index.ts",
-  "src/hooks/index.js",
-];
+const SERVER = "virtual:svelte-islands/server";
+const SERVER_ID = "\0svelte-islands:server";
+const CLIENT = "virtual:svelte-islands/client";
+const CLIENT_ID = "\0svelte-islands:client";
+const STYLES = "virtual:svelte-islands/styles.css";
+const GENERATED_SERVER = /[/\\]generated[/\\](?:dev|build)[/\\]server\.js$/u;
+const GENERATED_CLIENT =
+  /[/\\]generated[/\\](?:dev|build)[/\\]client(?:-optimized)?[/\\]app\.js$/u;
+const KIT_LAYOUT =
+  /[/\\]@sveltejs[/\\]kit[/\\]src[/\\]runtime[/\\]components[/\\]layout\.svelte$/u;
+const EXTENSIONS = [".ts", ".js"];
 
 type Context<K extends "buildStart" | "load" | "transform" | "writeBundle"> =
   ThisParameterType<HookHandler<NonNullable<Plugin[K]>>>;
@@ -66,10 +76,77 @@ function missing(id: string) {
   return `${JSON.stringify(before)} + ${id} + ${JSON.stringify(after)}`;
 }
 
+type Kit = {
+  base: string;
+  src: string;
+  routes: string;
+  universal: string;
+};
+
+function field(value: unknown, key: string): unknown {
+  return typeof value === "object" && value != null && key in value
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+function text(value: unknown, fallback: string) {
+  return typeof value === "string" ? value : fallback;
+}
+
+function kitOf(plugins: ReadonlyArray<Plugin>, root: string): Kit {
+  const setup = plugins.find(
+    (plugin) => plugin.name === "vite-plugin-sveltekit-setup",
+  );
+  const options = field(field(setup, "api"), "options");
+  const files = field(options, "files");
+  const src = path.resolve(root, text(field(files, "src"), "src"));
+  return {
+    base: text(field(field(options, "paths"), "base"), ""),
+    src,
+    routes: path.resolve(root, text(field(files, "routes"), path.join(src, "routes"))),
+    universal: path.resolve(
+      root,
+      text(field(field(files, "hooks"), "universal"), path.join(src, "hooks")),
+    ),
+  };
+}
+
+function entry(base: string) {
+  for (const candidate of [
+    ...EXTENSIONS.map((extension) => `${base}${extension}`),
+    ...EXTENSIONS.map((extension) => path.join(base, `index${extension}`)),
+  ]) {
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function rewrite(
+  code: string,
+  file: string,
+  pattern: RegExp,
+  replacement: string,
+  what: string,
+) {
+  const count = code.match(new RegExp(pattern.source, "gu"))?.length ?? 0;
+  if (count !== 1) {
+    throw new Error(
+      coded(
+        "islands_kit_changed",
+        `svelte-islands expected ${what} once in ${path.basename(file)}, which SvelteKit ${VERSION} generates, and found it ${String(count)} times. Please report this, and set islands({ hooks: false }) in the meantime.`,
+      ),
+    );
+  }
+  return code.replace(pattern, replacement);
+}
+
 /**
- * The Vite plugin that gives each island its own chunk, so a page's JavaScript
- * holds only the code outside islands, and that boots islands on pages with
- * `csr = false`. Add it next to `sveltekit()`.
+ * The Vite plugin for svelte-islands, and the only setup it needs. It installs
+ * the server handle and the transport into SvelteKit's hooks, adds the
+ * stylesheet to the root layout, gives each island its own chunk, and boots
+ * islands on pages with `csr = false`. Add it next to `sveltekit()`.
  *
  * ```ts
  * import { sveltekit } from "@sveltejs/kit/vite";
@@ -79,18 +156,54 @@ function missing(id: string) {
  * export default defineConfig({ plugins: [sveltekit(), islands()] });
  * ```
  *
+ * The server's store, `prepare`, and `vary` come from `src/islands.server.ts`
+ * when it exists, because they're objects and functions rather than settings.
+ *
+ * @param options Settings for the handle and the transport.
  * @returns The plugins.
  */
-export function islands(): Array<Plugin> {
+export function islands({
+  hooks = true,
+  inline,
+  ...handleOptions
+}: {
+  /**
+   * Installs the handle and the transport into SvelteKit's hooks. Set it to
+   * `false` to add `islandsHandle()` and `islandsTransport()` yourself. The
+   * default is `true`.
+   */
+  hooks?: boolean;
+  /** Values up to this many characters stay in the page's data. The default is 4096. */
+  inline?: number;
+  /** How many characters of parts and deferred HTML to keep in memory. The default is 64 MiB. */
+  memory?: number;
+  /** Limits on rerunning a page to recover a missing part, or `false` to answer 404 instead. */
+  rebuild?: RebuildOptions | false;
+  /** Serves parts and the skeleton file with Brotli when the browser accepts it. The default is `true`. */
+  compress?: boolean;
+  /** Warns in dev when a public part is made after a request read cookies. The default is `true`. */
+  warnOnCookies?: boolean;
+  /** Lets shared caches keep a response in which `stream()` left a promise pending. The default is `false`. */
+  shareStreamed?: boolean;
+  /** Adds Speculation Rules to pages with `csr = false`. The default is `false`. */
+  speculation?: Speculation;
+  /** Adds cross-document View Transitions to every page. The default is `false`. */
+  viewTransitions?: boolean;
+} = {}): Array<Plugin> {
   const modules = new Map<string, string>();
   const pages = new Map<string, string>();
   const bodies = new Map<string, string>();
+  const scriptPages = new Map<string, string>();
+  const scripts = new Map<string, string>();
+  const skipped = new Set<string>();
+  let routeCsr: Record<string, boolean | null> | null = null;
   const patched = new Set<string>();
   const explained = new Set<string>();
   let root = process.cwd();
   let isServe = false;
   let boot: string | null = null;
   let isClientBuilt = false;
+  let kit: Kit = kitOf([], root);
 
   function own(id: string) {
     if (modules.has(id)) {
@@ -101,12 +214,11 @@ export function islands(): Array<Plugin> {
   }
 
   async function compilePage(
-    island: string,
+    page: string | undefined,
     environment: Environment,
     load: (page: string) => Promise<unknown>,
   ) {
-    const page = pages.get(island);
-    if (page == null || bodies.has(island)) {
+    if (page == null) {
       return;
     }
     if (!isRunnable(environment)) {
@@ -119,28 +231,74 @@ export function islands(): Array<Plugin> {
     );
   }
 
+  function isShellPage(file: string) {
+    if (path.basename(file) !== "+page.svelte") {
+      return false;
+    }
+    const relative = path.relative(kit.routes, path.dirname(file));
+    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+      return false;
+    }
+    const id = `/${relative.split(path.sep).filter(Boolean).join("/")}`;
+    routeCsr ??= csrRoutes(kit.routes);
+    return routeCsr[id] === false;
+  }
+
+  function transportOptions() {
+    return JSON.stringify({ inline, prefix: `${kit.base}/_parts/` });
+  }
+
+  function serverSource() {
+    const app = entry(path.join(kit.src, "islands.server"));
+    return [
+      `import { sequence } from "@sveltejs/kit/hooks";`,
+      `import { islandsHandle } from "svelte-islands/server";`,
+      `import { islandsTransport } from "svelte-islands";`,
+      app == null
+        ? "const app = {};"
+        : `import * as app from ${JSON.stringify(app)};`,
+      `const islands = islandsHandle({ ...${JSON.stringify(handleOptions)}, store: app.store, prepare: app.prepare, vary: app.vary, key: app.key, readers: app });`,
+      `export function handle(own) { return own == null ? islands : sequence(islands, own); }`,
+      `export function transport(own) { return islandsTransport({ ...${transportOptions()}, codecs: own ?? {} }); }`,
+    ].join("\n");
+  }
+
+  function clientSource() {
+    return [
+      `import { islandsTransport } from "svelte-islands";`,
+      `export function transport(own) { return islandsTransport({ ...${transportOptions()}, codecs: own ?? {} }); }`,
+    ].join("\n");
+  }
+
   function bootSource() {
-    const hooks = HOOKS.map((file) => path.join(root, file)).find((file) =>
-      existsSync(file),
-    );
+    const universal = entry(kit.universal);
     const lines = [`import { start } from "svelte-islands/shell";`];
-    if (hooks != null) {
-      lines.push(`import ${JSON.stringify(hooks)};`);
+    if (hooks) {
+      lines.push(`import { transport } from ${JSON.stringify(CLIENT)};`);
+      lines.push(
+        universal == null
+          ? "transport({});"
+          : `import * as hooks from ${JSON.stringify(universal)};\ntransport(hooks.transport);`,
+      );
+    } else if (universal != null) {
+      lines.push(`import ${JSON.stringify(universal)};`);
     }
     if (isServe) {
       lines.push(
-        `start((id) => import(/* @vite-ignore */ new URL("./__x00__svelte-islands:island:" + id, import.meta.url).href));`,
+        `start((id) => import(/* @vite-ignore */ new URL("./__x00__svelte-islands:island:" + id, import.meta.url).href), (id) => import(/* @vite-ignore */ new URL("./__x00__svelte-islands:script:" + id, import.meta.url).href));`,
       );
       return lines.join("\n");
     }
-    const entries = Array.from(
-      pages.keys(),
-      (id) =>
-        `${JSON.stringify(id)}: () => import(${JSON.stringify(`${ALIAS}${id}`)})`,
-    );
+    const entries = (ids: Iterable<string>, prefix: string) =>
+      Array.from(
+        ids,
+        (id) =>
+          `${JSON.stringify(id)}: () => import(${JSON.stringify(`${prefix}${id}`)})`,
+      ).join(", ");
     lines.push(
-      `const registry = { ${entries.join(", ")} };`,
-      `start((id) => registry[id]?.() ?? Promise.reject(new Error(${missing("id")})));`,
+      `const registry = { ${entries(pages.keys(), ALIAS)} };`,
+      `const scripts = { ${entries(scriptPages.keys(), SCRIPT)} };`,
+      `start((id) => registry[id]?.() ?? Promise.reject(new Error(${missing("id")})), (id) => scripts[id]?.() ?? Promise.reject(new Error(${missing("id")})));`,
     );
     return lines.join("\n");
   }
@@ -150,23 +308,16 @@ export function islands(): Array<Plugin> {
       name: "svelte-islands",
       enforce: "pre",
       sharedDuringBuild: true,
-      config(config, { command }) {
-        if (command === "serve") {
-          return;
-        }
-        const routes = path.join(config.root ?? process.cwd(), "src/routes");
-        return {
-          define: { __SVELTE_ISLANDS_CSR__: JSON.stringify(csrRoutes(routes)) },
-        };
-      },
       configureServer(server) {
-        const routes = path.join(server.config.root, "src/routes");
         const refresh = () => {
-          Object.assign(globalThis, { __svelteIslandsCsr: csrRoutes(routes) });
+          Object.assign(globalThis, {
+            __svelteIslandsCsr: csrRoutes(kit.routes),
+          });
         };
         refresh();
         server.watcher.on("all", (_event, file) => {
           if (ROUTE_FILE.test(file)) {
+            routeCsr = null;
             refresh();
           }
         });
@@ -175,6 +326,7 @@ export function islands(): Array<Plugin> {
         root = config.root;
         isServe = config.command === "serve";
         const plugins = config.plugins as Array<Plugin>;
+        kit = kitOf(plugins, root);
         const own = plugins.findIndex(
           (plugin) => plugin.name === "svelte-islands",
         );
@@ -208,12 +360,29 @@ export function islands(): Array<Plugin> {
         }
         boot = this.emitFile({ type: "chunk", id: BOOT, name: "islands" });
       },
-      resolveId(id) {
+      async resolveId(id) {
         if (id === BOOT) {
           return BOOT_ID;
         }
+        if (id === SERVER) {
+          return SERVER_ID;
+        }
+        if (id === CLIENT) {
+          return CLIENT_ID;
+        }
+        if (id === STYLES) {
+          const found = await this.resolve(
+            "svelte-islands/styles.css",
+            path.join(root, "package.json"),
+            { skipSelf: true },
+          );
+          return found?.id ?? null;
+        }
         if (id.startsWith(ALIAS)) {
           return `${ALIAS_ID}${id.slice(ALIAS.length)}`;
+        }
+        if (id.startsWith(SCRIPT)) {
+          return `${SCRIPT_ID}${id.slice(SCRIPT.length)}`;
         }
         return own(id);
       },
@@ -222,15 +391,36 @@ export function islands(): Array<Plugin> {
         if (bare === BOOT_ID) {
           return bootSource();
         }
+        if (bare === SERVER_ID) {
+          return serverSource();
+        }
+        if (bare === CLIENT_ID) {
+          return clientSource();
+        }
         if (bare.startsWith(ALIAS_ID)) {
           const island = bare.slice(ALIAS_ID.length);
-          await compilePage(island, this.environment, async (page) =>
-            this.load({ id: page }),
-          );
+          if (!bodies.has(island)) {
+            await compilePage(pages.get(island), this.environment, async (page) =>
+              this.load({ id: page }),
+            );
+          }
           const file = bodies.get(island);
           return file == null
             ? `throw new Error(${missing(JSON.stringify(island))});`
             : `export { body, url } from ${JSON.stringify(file)};`;
+        }
+        if (bare.startsWith(SCRIPT_ID)) {
+          const script = bare.slice(SCRIPT_ID.length);
+          const page = scriptPages.get(script);
+          if (!scripts.has(script)) {
+            await compilePage(page, this.environment, async (file) =>
+              this.load({ id: file }),
+            );
+          }
+          const file = scripts.get(script);
+          return file == null
+            ? `throw new Error(${missing(JSON.stringify(script))});`
+            : `export { default } from ${JSON.stringify(file)};`;
         }
         const file = own(id);
         return file == null ? null : (modules.get(file) ?? null);
@@ -243,9 +433,36 @@ export function islands(): Array<Plugin> {
           const target =
             this.environment.config.consumer === "client" ? "client" : "server";
           const name = path.relative(root, id).split(path.sep).join("/");
-          const extracted = extract(code, id, name, target, isServe);
+          const extracted = extract(
+            code,
+            id,
+            name,
+            target,
+            isServe,
+            isShellPage(id),
+          );
           if (extracted == null) {
             return null;
+          }
+          if (
+            target === "client" &&
+            isServe &&
+            extracted.scriptSkipped != null &&
+            !skipped.has(name)
+          ) {
+            skipped.add(name);
+            this.environment.logger.info(
+              `svelte-islands: ${name}: islands get a copy of the page's values instead of running its script, because ${extracted.scriptSkipped}`,
+              { timestamp: true },
+            );
+          }
+          if (extracted.script != null) {
+            if (target === "server") {
+              scriptPages.set(extracted.script.id, id);
+            } else {
+              modules.set(extracted.script.file, extracted.script.source);
+              scripts.set(extracted.script.id, extracted.script.file);
+            }
           }
           if (target === "client") {
             for (const warning of extracted.warnings) {
@@ -264,6 +481,9 @@ export function islands(): Array<Plugin> {
           for (const made of extracted.modules) {
             if (target === "server") {
               pages.set(made.id, id);
+              if (made.file !== "") {
+                modules.set(made.file, made.source);
+              }
             } else {
               modules.set(made.file, made.source);
               bodies.set(made.id, made.file);
@@ -293,6 +513,59 @@ export function islands(): Array<Plugin> {
         for (const file of patched) {
           writeFileSync(file, withBoot(readFileSync(file, "utf8"), files));
         }
+      },
+    },
+    {
+      name: "svelte-islands:hooks",
+      transform: {
+        filter: { id: [GENERATED_SERVER, GENERATED_CLIENT, /\.svelte$/u] },
+        handler(code: string, id: string) {
+          if (id.endsWith(".svelte")) {
+            return id === path.join(kit.routes, "+layout.svelte") ||
+              KIT_LAYOUT.test(id)
+              ? `import ${JSON.stringify(STYLES)};\n${code}`
+              : null;
+          }
+          if (!hooks) {
+            return null;
+          }
+          if (GENERATED_SERVER.test(id)) {
+            let wired = rewrite(
+              code,
+              id,
+              /return \{\s*handle,/u,
+              "return {\n\t\thandle: __islands.handle(handle),",
+              "the handle in get_hooks()",
+            );
+            wired = rewrite(
+              wired,
+              id,
+              /\btransport\s*\};/u,
+              "transport: __islands.transport(transport)\n\t};",
+              "the transport in get_hooks()",
+            );
+            return `import * as __islands from ${JSON.stringify(SERVER)};\n${wired}`;
+          }
+          const wired = rewrite(
+            code,
+            id,
+            /transport: ((?:universal_hooks\.transport \|\| )?\{\})/u,
+            "transport: __islands.transport($1)",
+            "the transport in the hooks",
+          );
+          return `import * as __islands from ${JSON.stringify(CLIENT)};\n${wired}`;
+        },
+      },
+    },
+    {
+      name: "svelte-islands:routes",
+      apply: "build",
+      transform: {
+        filter: { code: "__SVELTE_ISLANDS_CSR__" },
+        handler(code: string) {
+          const routes = `(${JSON.stringify(csrRoutes(kit.routes))})`;
+          return code.replaceAll("__SVELTE_ISLANDS_CSR__", () => routes);
+        },
       },
     },
     {

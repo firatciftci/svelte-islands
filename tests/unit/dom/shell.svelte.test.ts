@@ -48,6 +48,10 @@ async function load() {
   return { body };
 }
 
+async function loadScript(): Promise<never> {
+  throw new Error("no page script");
+}
+
 function partOf(name: string) {
   return new Part({
     name,
@@ -59,7 +63,12 @@ function partOf(name: string) {
   });
 }
 
-type Scope = { at: number | null; names: Array<string>; own: object } | null;
+type Scope = {
+  at: number | null;
+  names: Array<string>;
+  own: object;
+  live?: Array<string>;
+} | null;
 
 function sentOf(part: Part, module: string, state: string, scope: Scope) {
   return {
@@ -74,7 +83,7 @@ function sentOf(part: Part, module: string, state: string, scope: Scope) {
     margin: null,
     media: null,
     prefetch: true,
-    scope,
+    scope: scope == null ? null : { live: [], ...scope },
     context: [[false, "tone", "warm"]],
   };
 }
@@ -83,6 +92,7 @@ function page(
   islands: Array<ReturnType<typeof sentOf>>,
   scopes: Array<Record<string, unknown>> = [],
   modules = islands.map((island) => island.module),
+  script: object | null = null,
 ) {
   const elements = islands
     .map(
@@ -90,7 +100,7 @@ function page(
         `<div data-island="${island.part.hash}" data-island-module="${modules[index] ?? ""}" data-island-state="${island.state}"></div>`,
     )
     .join("");
-  document.body.innerHTML = `${elements}<script type="application/json" id="svelte-islands">${serialize({ scopes, islands }, true)}</script>`;
+  document.body.innerHTML = `${elements}<script type="application/json" id="svelte-islands">${serialize({ scopes, islands, script }, true)}</script>`;
 }
 
 beforeEach(() => {
@@ -106,7 +116,7 @@ describe("the island boot", () => {
       sentOf(partOf("c"), "m3", "fresh", null),
       sentOf(partOf("d"), "m4", "client", null),
     ]);
-    start(load);
+    start(load, loadScript);
     expect(fake.calls.map((call) => call.mode)).toStrictEqual([
       "awaken",
       "reveal",
@@ -120,13 +130,13 @@ describe("the island boot", () => {
 
   it("skips an element whose module doesn't match what was sent", () => {
     page([sentOf(partOf("a"), "m1", "static", null)], [], ["other"]);
-    start(load);
+    start(load, loadScript);
     expect(fake.calls).toStrictEqual([]);
   });
 
   it("renders in the browser when a deferred or fresh island gives up", () => {
     page([sentOf(partOf("a"), "m1", "deferred", null)]);
-    start(load);
+    start(load, loadScript);
     fake.calls[0]?.wake.onRelease();
     expect(fake.calls.map((call) => call.mode)).toStrictEqual([
       "reveal",
@@ -150,7 +160,7 @@ describe("the island boot", () => {
       ],
       [{ count: 2 }],
     );
-    start(load);
+    start(load, loadScript);
     const [first, second] = fake.calls.map(
       (call) => call.wake.scope as { count: number; item: string },
     );
@@ -170,5 +180,107 @@ describe("the island boot", () => {
     expect(seen).toStrictEqual([2, 5]);
     expect(second?.item).toBe("second");
     expect(first?.item).toBe("changed");
+  });
+});
+
+describe("the page script on a page with csr = false", () => {
+  const script = {
+    id: "s1",
+    page: {
+      data: { start: 5 },
+      form: null,
+      params: { slug: "first" },
+      url: "https://site.test/posts/first",
+      status: 200,
+      route: "/posts/[slug]",
+    },
+    context: [[false, "tone", "warm"]],
+  };
+
+  async function settled() {
+    for (let turn = 0; turn < 5; turn++) {
+      await Promise.resolve();
+    }
+    flushSync();
+  }
+
+  it("runs the page script once, and its islands share its live values", async () => {
+    const Page = (await import("./page-script.svelte")).default;
+    const scripts = vi.fn(async () => ({ default: Page }));
+    page(
+      [
+        sentOf(partOf("a"), "m1", "static", {
+          at: null,
+          names: [],
+          own: {},
+          live: ["count", "add"],
+        }),
+        sentOf(partOf("b"), "m2", "static", {
+          at: null,
+          names: [],
+          own: {},
+          live: ["count"],
+        }),
+      ],
+      [],
+      undefined,
+      script,
+    );
+    start(load, scripts);
+    expect(fake.calls).toStrictEqual([]);
+    await settled();
+    expect(scripts).toHaveBeenCalledTimes(1);
+    expect(scripts).toHaveBeenCalledWith("s1");
+    const [first, second] = fake.calls.map(
+      (call) => call.wake.scope as { count: number; add?: () => void },
+    );
+    expect(first?.count).toBe(5);
+    first?.add?.();
+    flushSync();
+    expect(second?.count).toBe(6);
+    if (second != null) {
+      second.count = 10;
+    }
+    flushSync();
+    expect(first?.count).toBe(10);
+    expect(fake.calls[0]?.wake.context?.get("tone")).toBe("warm");
+  });
+
+  it("serves $app/state from the page the server sent", async () => {
+    const Page = (await import("./page-script.svelte")).default;
+    const { page: state } = await import("#lib/shell.svelte.js");
+    page(
+      [
+        sentOf(partOf("a"), "m1", "static", {
+          at: null,
+          names: [],
+          own: {},
+          live: ["count"],
+        }),
+      ],
+      [],
+      undefined,
+      script,
+    );
+    start(load, async () => ({ default: Page }));
+    await settled();
+    expect(state.params).toStrictEqual({ slug: "first" });
+    expect(state.url.pathname).toBe("/posts/first");
+    expect(state.route.id).toBe("/posts/[slug]");
+  });
+
+  it("still starts the islands when the page script fails to load", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    page(
+      [sentOf(partOf("a"), "m1", "static", null)],
+      [],
+      undefined,
+      script,
+    );
+    start(load, loadScript);
+    await settled();
+    expect(fake.calls.map((call) => call.mode)).toStrictEqual(["awaken"]);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
   });
 });

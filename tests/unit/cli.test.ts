@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { handle, run as init, layout, transport, vite } from "#lib/init.js";
+import { run as init, vite } from "#lib/init.js";
 import {
   inspect,
   run as runInspect,
@@ -157,34 +157,6 @@ describe("inspect", () => {
 });
 
 describe("init", () => {
-  it("creates hooks with the transport and the handle", () => {
-    expect(transport(null)).toContain("export const transport = islands();");
-    expect(handle(null)).toContain("export const handle = islands();");
-  });
-
-  it("keeps an app's own transport as codecs", () => {
-    const after =
-      transport(
-        `import { Vector } from "$lib/vector";\n\nexport const transport = {\n  Vector: { encode: () => false, decode: () => null },\n};\n`,
-      ) ?? "";
-    expect(after).toContain(
-      'import { Vector } from "$lib/vector";\nimport { islands } from "svelte-islands";',
-    );
-    expect(after).toContain("const codecs = {");
-    expect(after).toContain("export const transport = islands({ codecs });");
-  });
-
-  it("puts an app's own handle in a sequence after the islands handle", () => {
-    const after =
-      handle(
-        `export async function handle({ event, resolve }) {\n  return resolve(event);\n}\n`,
-      ) ?? "";
-    expect(after).toContain('import { sequence } from "@sveltejs/kit/hooks";');
-    expect(after).toContain("async function app({ event, resolve })");
-    expect(after).toContain("export const handle = sequence(islands(), app);");
-    expect(handle(after)).toBeNull();
-  });
-
   it("adds the plugin after sveltekit(), even with options inside", () => {
     const after =
       vite(
@@ -196,18 +168,6 @@ describe("init", () => {
     expect(after).toContain('import { islands } from "svelte-islands/vite";');
     expect(vite(after)).toBeNull();
     expect(() => vite("export default {};")).toThrow(/sveltekit\(\)/u);
-  });
-
-  it("imports the stylesheet in the root layout", () => {
-    expect(
-      layout(
-        `<script lang="ts">\n  const { children } = $props();\n</script>\n`,
-      ),
-    ).toContain(`<script lang="ts">\n  import "svelte-islands/styles.css";`);
-    expect(layout(null)).toContain("{@render children()}");
-    expect(layout(`<p>hi</p>`)).toMatch(
-      /^<script>\n {2}import "svelte-islands\/styles\.css";\n<\/script>/u,
-    );
   });
 
   describe("in an app", () => {
@@ -228,16 +188,16 @@ describe("init", () => {
       await rm(root, { recursive: true, force: true });
     });
 
-    it("sets everything up once and changes nothing the second time", async () => {
+    it("adds only the plugin, once", async () => {
       const first = output();
       expect(await init([root], first.io)).toBe(0);
       expect(first.lines.out).toStrictEqual([
-        "created: src/hooks.ts",
-        "created: src/hooks.server.ts",
-        "created: src/routes/+layout.svelte",
         "updated: vite.config.ts",
+        "unchanged: src/islands.server.ts",
       ]);
-      expect(existsSync(join(root, "src/hooks.ts"))).toBe(true);
+      expect(existsSync(join(root, "src/hooks.ts"))).toBe(false);
+      expect(existsSync(join(root, "src/hooks.server.ts"))).toBe(false);
+      expect(existsSync(join(root, "src/islands.server.ts"))).toBe(false);
       expect(await readFile(join(root, "vite.config.ts"), "utf8")).toContain(
         "sveltekit(), islands()",
       );
@@ -248,12 +208,10 @@ describe("init", () => {
       ).toBe(true);
     });
 
-    it("creates missing folders and says when there's no Vite config", async () => {
-      await rm(join(root, "src"), { recursive: true });
+    it("says when there's no Vite config", async () => {
       await rm(join(root, "vite.config.ts"));
       const lines = output();
       expect(await init([root], lines.io)).toBe(1);
-      expect(existsSync(join(root, "src/routes/+layout.svelte"))).toBe(true);
       expect(lines.lines.err.join("\n")).toContain(
         "skipped: vite.config.ts: there's no Vite config",
       );

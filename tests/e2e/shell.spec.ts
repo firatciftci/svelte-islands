@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { reach, watchErrors } from "./helpers.ts";
 
-const isSplit = process.env.FIXTURE_PLUGIN !== "0";
 const DEV = "http://127.0.0.1:5304";
 
 function seeded(path: string) {
@@ -9,8 +8,6 @@ function seeded(path: string) {
 }
 
 test.describe("pages with csr = false", () => {
-  test.skip(!isSplit, "needs the Vite plugin");
-
   test("the page loads no SvelteKit client, only the island boot", async ({
     page,
   }) => {
@@ -35,7 +32,7 @@ test.describe("pages with csr = false", () => {
     await page.getByTestId("shell-bump").click();
     await expect(page.getByTestId("shell-bump")).toHaveText("bump 6");
     await expect(page.getByTestId("shell-scope")).toHaveText("hello 6");
-    await expect(page.getByTestId("tone")).toHaveText("labeled warm none");
+    await expect(page.getByTestId("tone")).toHaveText("labeled warm secret");
     await page.getByTestId("shell-static-press").click();
     await expect(page.getByTestId("shell-static-press")).toHaveText(
       "pressed 1",
@@ -95,20 +92,47 @@ test.describe("pages with csr = false", () => {
     expect(await page.content()).toContain("@view-transition");
   });
 
-  test("a captured function stays on the server and the island stays static", async ({
+  test("the page's script runs once, so a function called from one island updates another", async ({
     page,
   }) => {
     const errors = watchErrors(page);
     await page.goto("/shell/function");
-    await expect(page.getByTestId("shouted")).toHaveText("SHELL-FUNCTION 0");
+    const total = page.getByTestId("function-total");
+    await expect(total).toHaveText("0 of 300 at /shell/function");
+    await page.getByTestId("function-add").click();
+    await expect(total).toHaveText("300 of 300 at /shell/function");
+    await page.getByTestId("function-add").click();
+    await expect(total).toHaveText("600 of 300 at /shell/function");
+    await expect(page).toHaveTitle("total 600");
+    expect(errors).toStrictEqual([]);
+  });
+
+  test("in dev, the page's script runs the same way", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${DEV}/shell/function`);
+    await page.getByTestId("function-add").click();
+    await expect(page.getByTestId("function-total")).toHaveText(
+      "300 of 300 at /shell/function",
+    );
+    expect(errors.filter((error) => !error.includes("[vite]"))).toStrictEqual(
+      [],
+    );
+  });
+
+  test("with islandsScript = false, a captured function stays on the server and the island stays static", async ({
+    page,
+  }) => {
+    const errors = watchErrors(page);
+    await page.goto("/shell/snapshot");
+    await expect(page.getByTestId("shouted")).toHaveText("SHELL-SNAPSHOT 0");
     await expect(page.locator("#svelte-islands")).toHaveCount(0);
     expect(errors).toStrictEqual([]);
   });
 
-  test("in dev, a captured function is an error that names it", async ({
+  test("in dev, with islandsScript = false, a captured function is an error that names it", async ({
     page,
   }) => {
-    const response = await page.goto(`${DEV}/shell/function`);
+    const response = await page.goto(`${DEV}/shell/snapshot`);
     expect(response?.status()).toBe(500);
   });
 
@@ -117,21 +141,9 @@ test.describe("pages with csr = false", () => {
     await page.goto(`${DEV}${seeded("/shell")}`);
     await page.getByTestId("shell-bump").click();
     await expect(page.getByTestId("shell-bump")).toHaveText("bump 6");
-    await expect(page.getByTestId("tone")).toHaveText("labeled warm none");
+    await expect(page.getByTestId("tone")).toHaveText("labeled warm secret");
     expect(errors.filter((error) => !error.includes("[vite]"))).toStrictEqual(
       [],
     );
   });
-});
-
-test("without the plugin, islands on a page with csr = false stay as server HTML", async ({
-  page,
-}) => {
-  test.skip(isSplit, "checks the build without the Vite plugin");
-  const errors = watchErrors(page);
-  await page.goto(seeded("/shell"));
-  await expect(page.getByTestId("shell-scope")).toHaveText("hello 5");
-  await expect(page.locator("#svelte-islands")).toHaveCount(0);
-  await expect(page.locator("script[type=speculationrules]")).toHaveCount(1);
-  expect(errors).toStrictEqual([]);
 });

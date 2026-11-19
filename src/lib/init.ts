@@ -6,11 +6,10 @@ import { parseArgs } from "node:util";
 
 const USAGE = `Usage: svelte-islands init [<directory>] [--store redis|r2|none]
 
-Sets up svelte-islands in a SvelteKit app: the transport in src/hooks,
-the handle in src/hooks.server, the stylesheet in the root layout, and
-the Vite plugin in the Vite config. It changes only what's missing, so
-it's safe to run again. When the app sets paths.base, the transport
-gets the matching prefix.
+Sets up svelte-islands in a SvelteKit app by adding its Vite plugin to
+the Vite config, which is all the setup it needs. With --store, it also
+writes the store into src/islands.server. It changes only what's
+missing, so it's safe to run again.
 
 Options:
   --store <kind>  Where parts are kept: redis (with ioredis and
@@ -78,166 +77,43 @@ function fresh(text: string, name: string) {
   return candidate;
 }
 
-function listed(text: string, name: string) {
-  for (const found of text.matchAll(/export\s*\{([^}]*)\}/gu)) {
-    const inner = found[1] ?? "";
-    for (const entry of inner.split(",")) {
-      const named = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/u.exec(entry);
-      if (named?.[1] != null && (named[2] ?? named[1]) === name) {
-        const at = found.index + found[0].indexOf(inner);
-        return { local: named[1], start: at + inner.indexOf(entry), entry };
-      }
-    }
-  }
-  return null;
-}
-
-function exported(
-  text: string,
-  name: string,
-  line: string,
-  wrap: (local: string) => string,
-) {
-  const declared = new RegExp(
-    `export\\s+(const\\s+${name}\\b|(async\\s+)?function\\s+${name}\\b)`,
-    "u",
-  );
-  const found = declared.exec(text);
-  if (found != null) {
-    const local = fresh(text, name === "handle" ? "app" : "codecs");
-    const replacement =
-      found[1]?.startsWith("const") === true
-        ? `const ${local}`
-        : `${found[2] ?? ""}function ${local}`;
-    const renamed = text.replace(declared, () => replacement);
-    return appended(
-      afterImports(renamed, line),
-      `export const ${name} = ${wrap(local)};`,
-    );
-  }
-  const entry = listed(text, name);
-  if (entry != null) {
-    const local = fresh(text, `${name}WithIslands`);
-    const replaced = `${text.slice(0, entry.start)}${entry.entry.replace(/\S.*\S|\S/u, `${local} as ${name}`)}${text.slice(entry.start + entry.entry.length)}`;
-    return appended(
-      afterImports(replaced, line),
-      `const ${local} = ${wrap(entry.local)};`,
-    );
-  }
-  return null;
-}
-
-export function transport(text: string | null, prefix: string | null = null) {
-  const line = `import { islands } from "svelte-islands";`;
-  const options = (codecs: string | null) => {
-    const entries = [
-      ...(codecs == null
-        ? []
-        : [codecs === "codecs" ? "codecs" : `codecs: ${codecs}`]),
-      ...(prefix == null ? [] : [`prefix: ${JSON.stringify(prefix)}`]),
-    ];
-    return entries.length === 0 ? "" : `{ ${entries.join(", ")} }`;
-  };
-  const made = `export const transport = islands(${options(null)});`;
-  if (text == null || text.trim() === "") {
-    return appended(line, made);
-  }
-  if (text.includes("svelte-islands")) {
+export function islandsServer(text: string | null, store: Store) {
+  if (store === "none" || (text != null && /\bstore\b/u.test(text))) {
     return null;
   }
-  return (
-    exported(
-      text,
-      "transport",
-      line,
-      (local) => `islands(${options(local)})`,
-    ) ?? appended(afterImports(text, line), made)
-  );
+  const body = text ?? "";
+  const lines =
+    store === "redis"
+      ? (() => {
+          const client = fresh(body, "client");
+          return [
+            [
+              `import { REDIS_URL } from "$app/env/private";`,
+              `import { Redis } from "ioredis";`,
+              `import { compressed, redisStore } from "svelte-islands/stores";`,
+            ],
+            `const ${client} = new Redis(REDIS_URL);\n\nexport const store = compressed(redisStore(${client}, { ttl: 60 * 60 * 24 * 30 }));`,
+          ] as const;
+        })()
+      : ([
+          [
+            `import { env } from "cloudflare:workers";`,
+            `import { r2Store } from "svelte-islands/stores";`,
+          ],
+          "export const store = r2Store(() => env.PARTS);",
+        ] as const);
+  const [imports, declaration] = lines;
+  if (body.trim() === "") {
+    return `${imports.join("\n")}\n\n${declaration}\n`;
+  }
+  let withImports = body;
+  for (const line of imports) {
+    withImports = afterImports(withImports, line);
+  }
+  return appended(withImports, declaration);
 }
 
-function storeSetup(store: Store, text: string) {
-  switch (store) {
-    case "redis": {
-      const client = fresh(text, "client");
-      return {
-        imports: [
-          `import { REDIS_URL } from "$app/env/private";`,
-          `import { Redis } from "ioredis";`,
-          `import { compressed, redisStore } from "svelte-islands/stores";`,
-        ],
-        before: `const ${client} = new Redis(REDIS_URL);`,
-        options: `{ store: compressed(redisStore(${client}, { ttl: 60 * 60 * 24 * 30 })) }`,
-      };
-    }
-    case "r2": {
-      return {
-        imports: [
-          `import { env } from "cloudflare:workers";`,
-          `import { r2Store } from "svelte-islands/stores";`,
-        ],
-        before: null,
-        options:
-          "{ store: r2Store(() => env.PARTS), memory: 16 * 1024 * 1024 }",
-      };
-    }
-    default: {
-      return { imports: [], before: null, options: "" };
-    }
-  }
-}
-
-export function handle(text: string | null, store: Store = "none") {
-  const setup = storeSetup(store, text ?? "");
-  const line = [
-    ...setup.imports,
-    `import { handle as islands } from "svelte-islands/server";`,
-  ].join("\n");
-  const made = `islands(${setup.options})`;
-  const withBefore = (code: string) =>
-    setup.before == null ? code : afterImports(code, `\n${setup.before}`);
-  if (text == null || text.trim() === "") {
-    return appended(withBefore(line), `export const handle = ${made};`);
-  }
-  if (text.includes("svelte-islands")) {
-    return null;
-  }
-  const hasSequence =
-    /import\s*\{[^}]*\bsequence\b[^}]*\}\s*from\s*["']@sveltejs\/kit\/hooks["']/u.test(
-      text,
-    );
-  const withSequence = hasSequence
-    ? line
-    : `import { sequence } from "@sveltejs/kit/hooks";\n${line}`;
-  const wrapped = exported(
-    text,
-    "handle",
-    withSequence,
-    (local) => `sequence(${made}, ${local})`,
-  );
-  return wrapped == null
-    ? appended(
-        withBefore(afterImports(text, line)),
-        `export const handle = ${made};`,
-      )
-    : withBefore(wrapped);
-}
-
-const BASE = /\bpaths\s*:\s*\{[^}]*?\bbase\s*:\s*([^,}\n]+)/u;
-
-export function baseOf(texts: ReadonlyArray<string | null>) {
-  for (const text of texts) {
-    const value = text == null ? undefined : BASE.exec(text)?.[1]?.trim();
-    if (value != null) {
-      const literal = /^(["'`])(\/[^"'`$]*)\1$/u.exec(value)?.[2];
-      return literal == null
-        ? { base: null, isUnread: true }
-        : { base: literal.replace(/\/$/u, ""), isUnread: false };
-    }
-  }
-  return { base: null, isUnread: false };
-}
-
-export function vite(text: string | null) {
+export function vite(text: string | null, store: Store = "none") {
   if (text == null) {
     throw new Error(
       "there's no Vite config, so add islands() from svelte-islands/vite next to sveltekit() in yours",
@@ -253,24 +129,9 @@ export function vite(text: string | null) {
       "can't find sveltekit() in the Vite config, so add islands() from svelte-islands/vite next to it yourself",
     );
   }
-  const added = `${text.slice(0, end + 1)}, islands()${text.slice(end + 1)}`;
+  const options = store === "r2" ? "{ memory: 16 * 1024 * 1024 }" : "";
+  const added = `${text.slice(0, end + 1)}, islands(${options})${text.slice(end + 1)}`;
   return afterImports(added, `import { islands } from "svelte-islands/vite";`);
-}
-
-export function layout(text: string | null) {
-  const line = `import "svelte-islands/styles.css";`;
-  if (text == null) {
-    return `<script>\n  ${line}\n\n  const { children } = $props();\n</script>\n\n{@render children()}\n`;
-  }
-  if (text.includes("svelte-islands/styles.css")) {
-    return null;
-  }
-  const script = /<script(?![^>]+\bmodule\b)[^>]*>/u.exec(text);
-  if (script == null) {
-    return `<script>\n  ${line}\n</script>\n\n${text}`;
-  }
-  const at = script.index + script[0].length;
-  return `${text.slice(0, at)}\n  ${line}${text.slice(at)}`;
 }
 
 function pick(root: string, names: ReadonlyArray<string>) {
@@ -285,30 +146,18 @@ const VITE_CONFIGS = [
   "vite.config.mjs",
 ];
 
-function stepsFor(
-  root: string,
-  { prefix, store }: { prefix: string | null; store: Store },
-): Array<Step> {
+function stepsFor(root: string, store: Store): Array<Step> {
   const extension = existsSync(path.join(root, "tsconfig.json")) ? "ts" : "js";
   return [
+    { file: pick(root, VITE_CONFIGS), change: (text) => vite(text, store) },
     {
       file: pick(root, [
-        `src/hooks.${extension}`,
-        "src/hooks.ts",
-        "src/hooks.js",
+        `src/islands.server.${extension}`,
+        "src/islands.server.ts",
+        "src/islands.server.js",
       ]),
-      change: (text) => transport(text, prefix),
+      change: (text) => islandsServer(text, store),
     },
-    {
-      file: pick(root, [
-        `src/hooks.server.${extension}`,
-        "src/hooks.server.ts",
-        "src/hooks.server.js",
-      ]),
-      change: (text) => handle(text, store),
-    },
-    { file: "src/routes/+layout.svelte", change: layout },
-    { file: pick(root, VITE_CONFIGS), change: vite },
   ];
 }
 
@@ -356,15 +205,8 @@ export async function run(
     err(USAGE);
     return 2;
   }
-  const configs = await Promise.all(
-    [...VITE_CONFIGS, "svelte.config.js", "svelte.config.ts"].map(
-      async (name) => contents(path.join(root, name)),
-    ),
-  );
-  const { base, isUnread } = baseOf(configs);
-  const prefix = base == null || base === "" ? null : `${base}/_parts/`;
   let isClean = true;
-  for (const step of stepsFor(root, { prefix, store })) {
+  for (const step of stepsFor(root, store)) {
     const file = path.join(root, step.file);
     const before = await contents(file);
     try {
@@ -382,11 +224,6 @@ export async function run(
         `skipped: ${step.file}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-  }
-  if (isUnread) {
-    out(
-      'note: paths.base isn\'t a plain string, so pass its prefix to islands() in src/hooks yourself, as in islands({ prefix: "/base/_parts/" })',
-    );
   }
   const note = NOTES[store];
   if (note != null) {

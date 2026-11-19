@@ -1,19 +1,62 @@
-import type { Part, Shell, Strategy } from "./part.js";
+import type { Component } from "svelte";
+import type { PageState, Part, Shell, Strategy } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
+import { mount } from "svelte";
 import { deserialize } from "./part.js";
 import { freshOf, holdSwaps, markupNow, markupOf, partsOf } from "./runtime.js";
 import { awaken, codeOf, freshen, render, reveal } from "./wake.js";
 
-type Sent = Omit<Shell, "scope" | "context"> & {
+type Context = Array<[isSymbol: boolean, name: string, value: unknown]>;
+
+type Sent = Omit<Shell, "scope" | "context" | "page"> & {
   scope: {
     at: number | null;
     names: Array<string>;
     own: Record<string, unknown>;
+    live: Array<string>;
   } | null;
-  context: Array<[isSymbol: boolean, name: string, value: unknown]>;
+  context: Context;
 };
 
 type Module = { body: Body; url?: string };
+
+type Script = {
+  default: Component<{
+    data: Record<string, unknown>;
+    form: unknown;
+    params: Record<string, string>;
+  }>;
+};
+
+type Live = {
+  values: Record<string, unknown>;
+  contexts: Map<unknown, unknown>;
+};
+
+const EXPOSE = Symbol.for("svelte-islands:expose");
+
+/** The page as `$app/state` describes it, for a page script running on a page with `csr = false`. */
+export const page = $state({
+  data: {} as Record<string, unknown>,
+  form: null as unknown,
+  params: {} as Record<string, string>,
+  url: new URL("http://localhost/"),
+  status: 200,
+  route: { id: null as string | null },
+  error: null as unknown,
+  state: {} as Record<string, unknown>,
+});
+
+/** No navigation happens on a page with `csr = false`, so this stays empty. */
+export const navigating = {
+  current: null,
+};
+
+/** A page with `csr = false` doesn't poll for new versions. */
+export const updated = {
+  current: false,
+  check: async () => false,
+};
 
 const GONE = "svelte-islands:gone:";
 
@@ -30,24 +73,45 @@ function reload(part: Part) {
   location.reload();
 }
 
+function contextOf(sent: Context) {
+  return new Map<unknown, unknown>(
+    sent.map(([isSymbol, name, value]) => [
+      isSymbol ? Symbol.for(name) : name,
+      value,
+    ]),
+  );
+}
+
 function scopeOf(
   sent: Sent["scope"],
   shared: ReadonlyArray<Record<string, unknown>>,
+  live: Live | null,
 ) {
   if (sent == null) {
     return;
   }
   const own = $state(sent.own);
-  const page = sent.at == null ? null : (shared[sent.at] ?? null);
-  if (page == null) {
+  const values = sent.at == null ? null : (shared[sent.at] ?? null);
+  const liveValues = live?.values ?? {};
+  if (values == null && sent.live.length === 0) {
     return own;
   }
   const scope = {};
-  for (const name of sent.names) {
+  for (const name of sent.live) {
     Object.defineProperty(scope, name, {
-      get: () => page[name],
+      get: () => liveValues[name],
       set: (value: unknown) => {
-        page[name] = value;
+        liveValues[name] = value;
+      },
+    });
+  }
+  for (const name of values == null ? [] : sent.names) {
+    Object.defineProperty(scope, name, {
+      get: () => values?.[name],
+      set: (value: unknown) => {
+        if (values != null) {
+          values[name] = value;
+        }
       },
     });
   }
@@ -67,7 +131,9 @@ function activate(
   island: Sent,
   shared: ReadonlyArray<Record<string, unknown>>,
   load: (id: string) => Promise<Module>,
+  live: Live | null,
 ) {
+  const ownLive = (island.scope?.live.length ?? 0) > 0 ? live : null;
   const control: Control = { rouse: () => {} };
   const strategies: Array<Strategy> =
     island.hydrate ??
@@ -83,13 +149,11 @@ function activate(
       media: island.media ?? undefined,
     },
     code: codeOf(undefined, async () => load(island.module)),
-    scope: scopeOf(island.scope, shared),
-    context: new Map(
-      island.context.map(([isSymbol, name, value]) => [
-        isSymbol ? Symbol.for(name) : name,
-        value,
-      ]),
-    ),
+    scope: scopeOf(island.scope, shared, ownLive),
+    context:
+      ownLive == null
+        ? contextOf(island.context)
+        : new Map([...contextOf(island.context), ...ownLive.contexts]),
     prefetch: island.prefetch,
     onGone: () => {
       reload(island.part);
@@ -119,7 +183,39 @@ function activate(
   }
 }
 
-export function start(load: (id: string) => Promise<Module>) {
+async function run(
+  script: { id: string; page: PageState; context: Context },
+  loadScript: (id: string) => Promise<Script>,
+): Promise<Live | null> {
+  const { default: Page } = await loadScript(script.id);
+  const { data, form, params, url, status, route } = script.page;
+  Object.assign(page, {
+    data,
+    form,
+    params,
+    url: new URL(url),
+    status,
+    route: { id: route },
+  });
+  let live: Live | null = null;
+  const context = contextOf(script.context);
+  context.set(EXPOSE, (values: Record<string, unknown>, contexts: Map<unknown, unknown>) => {
+    const own = new Map(contexts);
+    own.delete(EXPOSE);
+    live = { values, contexts: own };
+  });
+  mount(Page, {
+    target: document.createElement("div"),
+    props: { data, form, params },
+    context,
+  });
+  return live;
+}
+
+export function start(
+  load: (id: string) => Promise<Module>,
+  loadScript: (id: string) => Promise<Script>,
+) {
   const text = document.querySelector("#svelte-islands")?.textContent;
   if (text == null) {
     return;
@@ -128,18 +224,31 @@ export function start(load: (id: string) => Promise<Module>) {
   const sent = deserialize(text) as {
     scopes: Array<Record<string, unknown>>;
     islands: Array<Sent>;
+    script: { id: string; page: PageState; context: Context } | null;
   };
   const shared = sent.scopes.map((values) => {
     const scope = $state(values);
     return scope;
   });
-  const queued = Map.groupBy(sent.islands, (island) => island.part.hash);
-  for (const target of document.querySelectorAll<HTMLElement>(
-    "[data-island-module]",
-  )) {
-    const island = queued.get(target.dataset.island ?? "")?.shift();
-    if (island != null && island.module === target.dataset.islandModule) {
-      activate(target, island, shared, load);
+  const activateAll = (live: Live | null) => {
+    const queued = Map.groupBy(sent.islands, (island) => island.part.hash);
+    for (const target of document.querySelectorAll<HTMLElement>(
+      "[data-island-module]",
+    )) {
+      const island = queued.get(target.dataset.island ?? "")?.shift();
+      if (island != null && island.module === target.dataset.islandModule) {
+        activate(target, island, shared, load, live);
+      }
     }
+  };
+  if (sent.script == null) {
+    activateAll(null);
+    return;
   }
+  void run(sent.script, loadScript)
+    .catch((error: unknown) => {
+      console.error(error);
+      return null;
+    })
+    .then(activateAll);
 }

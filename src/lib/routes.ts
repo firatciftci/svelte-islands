@@ -80,3 +80,24 @@ export function csrRoutes(routes: string) {
   visit(routes, "/", null);
   return found;
 }
+
+/**
+ * Says whether SvelteKit's client runs on the page whose `+page.svelte` is at
+ * `file`, by finding the nearest `routes` folder above it.
+ *
+ * @param file The path of a `+page.svelte`.
+ * @returns The page's `csr`, or `null` when it can't be read.
+ */
+export function csrOfPage(file: string) {
+  let dir = path.dirname(file);
+  const segments: Array<string> = [];
+  while (path.basename(dir) !== "routes") {
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      return null;
+    }
+    segments.unshift(path.basename(dir));
+    dir = parent;
+  }
+  return csrRoutes(dir)[`/${segments.join("/")}`] ?? null;
+}

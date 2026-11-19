@@ -220,11 +220,50 @@ type Batch = { found: Promise<Array<Fresh>>; taken: Map<string, number> };
 
 const freshened: { batch: Batch | null } = { batch: null };
 
-async function fetchFresh() {
+const QUERY_LIMIT = 2048;
+
+function tokensFor(wanted: Iterable<string>) {
+  const found = new Map<string, Array<string>>();
+  for (const element of document.querySelectorAll<HTMLElement>(
+    "[data-island-fresh]",
+  )) {
+    const key = element.dataset.islandFreshKey ?? "";
+    const token = element.dataset.islandFresh ?? "";
+    found.set(key, [...(found.get(key) ?? []), token]);
+  }
+  const tokens: Array<string> = [];
+  for (const key of wanted) {
+    const own = found.get(key);
+    if (own == null) {
+      return [];
+    }
+    tokens.push(...own);
+  }
+  return tokens;
+}
+
+async function fetchFresh(taken: ReadonlyMap<string, number>) {
   await pause(0);
+  const page = `${location.pathname}${location.search}`;
   const url = new URL(`${settings.prefix}fresh`, location.origin);
-  url.searchParams.set("u", `${location.pathname}${location.search}`);
-  const response = await fetch(url, { cache: "no-store", priority: "high" });
+  url.searchParams.set("u", page);
+  const tokens = tokensFor(taken.keys());
+  for (const token of tokens) {
+    url.searchParams.append("t", token);
+  }
+  const isLong = url.href.length > QUERY_LIMIT;
+  if (isLong) {
+    url.search = "";
+  }
+  const response = await fetch(url, {
+    cache: "no-store",
+    priority: "high",
+    ...(isLong && {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ u: page, t: tokens }),
+    }),
+  });
   if (!response.ok) {
     throw response.status === 503
       ? new Error(response.statusText)
@@ -248,7 +287,11 @@ export async function freshOf<T = unknown>(
 ): Promise<Fresh<T> | null> {
   let batch = freshened.batch;
   if (batch == null) {
-    const made: Batch = { found: persist(fetchFresh), taken: new Map() };
+    const taken = new Map<string, number>();
+    const made: Batch = {
+      found: persist(async () => fetchFresh(taken)),
+      taken,
+    };
     const clear = () => {
       if (freshened.batch === made) {
         freshened.batch = null;

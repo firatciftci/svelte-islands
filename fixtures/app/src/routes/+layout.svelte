@@ -1,5 +1,4 @@
 <script lang="ts">
-  import "svelte-islands/styles.css";
   import { browser, dev } from "$app/env";
   import { onMount } from "svelte";
   import { observe } from "svelte-islands";

@@ -3,8 +3,15 @@ import type { Handle } from "@sveltejs/kit/hooks";
 import { building, dev } from "$app/env";
 import { asset } from "$app/paths";
 import { getRequestEvent } from "$app/server";
-import { createHash, randomUUID } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { render } from "svelte/server";
+import type { Snippet } from "svelte";
 import type { Adopted, Fetch, Fresh, Island, Scope, Shell } from "./part.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
@@ -12,6 +19,7 @@ import Frame from "./frame.svelte";
 import { isPackable, pack, plainKey } from "./pack.js";
 import { coded } from "./errors.js";
 import {
+  deserialize,
   Part,
   provide,
   quietly,
@@ -75,14 +83,18 @@ declare const __SVELTE_ISLANDS_CSR__:
   | Record<string, boolean | null>
   | undefined;
 
-function csrOf(id: string | null) {
-  const routes =
+function routeMap() {
+  return (
     (globalThis as { __svelteIslandsCsr?: Record<string, boolean | null> })
       .__svelteIslandsCsr ??
     (typeof __SVELTE_ISLANDS_CSR__ === "undefined"
       ? null
-      : __SVELTE_ISLANDS_CSR__);
-  return id == null ? null : (routes?.[id] ?? null);
+      : __SVELTE_ISLANDS_CSR__)
+  );
+}
+
+function csrOf(id: string | null) {
+  return id == null ? null : (routeMap()?.[id] ?? null);
 }
 
 function isShellPage(html: string, event: RequestEvent) {
@@ -140,7 +152,7 @@ const squeezed = new Map<
 >();
 const outlines = new Map<string, string>();
 const hollow = new Map<string, { count: number; at: number }>();
-type Speculation = "prefetch" | "prerender" | false;
+export type Speculation = "prefetch" | "prerender" | false;
 type Prepare = (
   request: { url: URL; headers: Headers },
   event: RequestEvent,
@@ -446,7 +458,7 @@ function warnPersonal(name: string, found: { isPersonal: boolean }) {
     console.warn(
       coded(
         "islands_part_after_cookies",
-        `part("${name}") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to handle().`,
+        `part("${name}") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to islands() in vite.config.ts.`,
       ),
     ),
   );
@@ -528,12 +540,165 @@ export function part<T>(
  */
 export async function fresh<T>(
   name: string,
-  read: () => T | Promise<T>,
+  read: (event: RequestEvent, page: URL) => T | Promise<T>,
   fallback: T,
 ): Promise<Part<T>> {
-  return gatheredBy(getRequestEvent()) == null
-    ? part(name, fallback)
-    : part(name, await read(), { private: true });
+  const event = getRequestEvent();
+  if (gatheredBy(event) != null) {
+    return part(name, await read(event, event.url), { private: true });
+  }
+  const made = part(name, fallback);
+  const named = readerNames.get(read);
+  if (named != null) {
+    freshReaders.set(made, named);
+  }
+  return made;
+}
+
+const READER = Symbol.for("svelte-islands:reader");
+
+/** A function that reads one fresh island's value for a visitor. */
+export type Reader<T> = ((event: RequestEvent, page: URL) => T | Promise<T>) & {
+  readonly [READER]: true;
+};
+
+type Body = { body: Snippet<[never, never]> };
+
+const readerNames = new Map<unknown, string>();
+const readersByName = new Map<
+  string,
+  (event: RequestEvent, page: URL) => unknown
+>();
+const freshReaders = new WeakMap<Part, string>();
+const freshBodies = new Map<string, () => Promise<Body>>();
+
+/**
+ * Makes a reader for fresh islands. Export it from `src/islands.server.ts` and
+ * pass it to `fresh()` in place of a function, and a fresh request runs only
+ * the reader and renders only the island, instead of rendering the whole page
+ * again.
+ *
+ * ```ts
+ * // src/islands.server.ts
+ * export const cart = reader(async (event) => getCart(event.cookies));
+ * ```
+ *
+ * @param read Reads the value for the visitor's request. `page` is the URL of
+ * the page the island is on, since the request itself goes to the parts
+ * prefix.
+ * @returns The reader.
+ */
+export function reader<T>(
+  read: (event: RequestEvent, page: URL) => T | Promise<T>,
+): Reader<T> {
+  return Object.assign(
+    async (event: RequestEvent, page: URL) => read(event, page),
+    { [READER]: true as const },
+  );
+}
+
+function isReader(value: unknown): value is Reader<unknown> {
+  return typeof value === "function" && READER in value;
+}
+
+/**
+ * Registers the server code of fresh islands, so a fresh request can render
+ * one island on its own. The Vite plugin calls it from each page.
+ *
+ * @param bodies Each island's id with a function that imports its body.
+ */
+export function registerFresh(bodies: Record<string, () => Promise<Body>>) {
+  for (const [id, load] of Object.entries(bodies)) {
+    freshBodies.set(id, load);
+  }
+}
+
+const keys: { sign: Buffer; accepted: Array<Buffer>; isRandom: boolean } = {
+  sign: randomBytes(32),
+  accepted: [],
+  isRandom: true,
+};
+keys.accepted = [keys.sign];
+
+function signed(payload: string) {
+  return createHmac("sha256", keys.sign).update(payload).digest("base64url");
+}
+
+function verified(token: string) {
+  const dot = token.lastIndexOf(".");
+  if (dot === -1) {
+    return null;
+  }
+  const payload = token.slice(0, dot);
+  const given = Buffer.from(token.slice(dot + 1), "base64url");
+  for (const key of keys.accepted) {
+    const expected = createHmac("sha256", key).update(payload).digest();
+    if (given.length === expected.length && timingSafeEqual(given, expected)) {
+      return Buffer.from(payload, "base64url").toString("utf8");
+    }
+  }
+  return null;
+}
+
+type Token = {
+  r: string;
+  m: string;
+  k: string;
+  n: string;
+  s: Record<string, unknown> | null;
+  c: Sent["context"];
+};
+
+function freshToken(island: Island, checked: Map<unknown, boolean>) {
+  const named = freshReaders.get(island.part);
+  if (
+    named == null ||
+    island.module == null ||
+    !freshBodies.has(island.module)
+  ) {
+    return null;
+  }
+  const values: Record<string, unknown> = {};
+  for (const name of island.scope == null ? [] : Object.keys(island.scope)) {
+    const value: unknown = Reflect.get(island.scope ?? {}, name);
+    if (!sendable(value, checked)) {
+      return null;
+    }
+    values[name] = value;
+  }
+  const context: Sent["context"] = [];
+  for (const [key, value] of island.context) {
+    if (typeof key === "string" && KIT_CONTEXTS.has(key)) {
+      continue;
+    }
+    const name = nameOf(key);
+    if (name == null || !sendable(value, checked)) {
+      return null;
+    }
+    context.push([typeof key === "symbol", name, value]);
+  }
+  if (keys.isRandom && !dev) {
+    warnOnce("fresh-key", () =>
+      console.warn(
+        coded(
+          "islands_fresh_key",
+          "Fresh islands sign their requests with a key, and none is set, so each server makes up its own. A fresh request that reaches a different server renders the whole page instead. Export a key from src/islands.server.ts.",
+        ),
+      ),
+    );
+  }
+  const token: Token = {
+    r: named,
+    m: island.module,
+    k: island.key,
+    n: island.part.name,
+    s: island.scope == null ? null : values,
+    c: context,
+  };
+  const payload = Buffer.from(serialize(token, true), "utf8").toString(
+    "base64url",
+  );
+  return `${payload}.${signed(payload)}`;
 }
 
 function shellHtml(skeleton: string | null, bytes: number) {
@@ -562,6 +727,8 @@ function wrap(island: Island, made: Omit<Adopted, "html">, inner: string) {
     attribute("data-island-file", made.file),
     attribute("data-island-needs", made.needs),
     attribute("aria-busy", made.isBusy ? "true" : null),
+    attribute("data-island-fresh", made.token ?? null),
+    attribute("data-island-fresh-key", made.token == null ? null : island.key),
   ].join("");
   return `<${as}${attributes}>${inner}</${as}>`;
 }
@@ -628,6 +795,7 @@ function adopt(
         needs: null,
         isBusy: true,
         html: shell(),
+        token: freshToken(island, new Map()),
       };
     }
     if (!ssr) {
@@ -690,6 +858,7 @@ function adopt(
       prefetch: island.prefetch,
       scope: island.scope,
       context: island.context,
+      page: island.page,
     });
   }
   return { ...made, html: wrap(island, made, made.html) };
@@ -874,20 +1043,26 @@ function rulesFor(mode: "prefetch" | "prerender") {
   return `<script type="speculationrules">${JSON.stringify(rules)}</script>`;
 }
 
-type Sent = Omit<Shell, "scope" | "context"> & {
+type Sent = Omit<Shell, "scope" | "context" | "page"> & {
   scope: {
     at: number | null;
     names: Array<string>;
     own: Record<string, unknown>;
+    live: Array<string>;
   } | null;
   context: Array<[isSymbol: boolean, name: string, value: unknown]>;
 };
 
+type Marker = {
+  instance: object;
+  own: ReadonlyArray<string>;
+  script?: string | null;
+  live?: ReadonlyArray<string>;
+};
+
 const SCOPE = Symbol.for("svelte-islands:scope");
 
-function isMarked(
-  value: unknown,
-): value is { instance: object; own: ReadonlyArray<string> } {
+function isMarked(value: unknown): value is Marker {
   return (
     typeof value === "object" &&
     value != null &&
@@ -912,12 +1087,24 @@ function sendable(value: unknown, checked: Map<unknown, boolean>) {
   return isSendable;
 }
 
-function valuesOf(island: Shell, checked: Map<unknown, boolean>) {
+function markerOf(island: Shell) {
+  const marked = island.scope == null ? null : Reflect.get(island.scope, SCOPE);
+  return isMarked(marked) ? marked : null;
+}
+
+function valuesOf(
+  island: Shell,
+  checked: Map<unknown, boolean>,
+  live: ReadonlySet<string>,
+) {
   if (island.scope == null) {
     return null;
   }
   const values: Record<string, unknown> = {};
   for (const name of Object.keys(island.scope)) {
+    if (live.has(name)) {
+      continue;
+    }
     const value: unknown = Reflect.get(island.scope, name);
     if (!sendable(value, checked)) {
       const held =
@@ -972,6 +1159,31 @@ function contextsOf(island: Shell, checked: Map<unknown, boolean>) {
   return kept;
 }
 
+function scriptOf(shells: ReadonlyArray<Shell>, checked: Map<unknown, boolean>) {
+  for (const island of shells) {
+    const marked = markerOf(island);
+    if (marked?.script == null || island.page == null) {
+      continue;
+    }
+    const page = island.page();
+    if (sendable(page, checked)) {
+      return { id: marked.script, page, context: contextsOf(island, checked) };
+    }
+    if (dev) {
+      warnOnce(`script:${marked.script}`, () =>
+        console.warn(
+          coded(
+            "islands_shell_script",
+            `The page around the island for part("${island.part.name}") has data that can't be serialized, so its script can't run in the browser, and its islands get a copy of each page value they read instead. Keep the page's data to values SvelteKit could serialize.`,
+          ),
+        ),
+      );
+    }
+    return null;
+  }
+  return null;
+}
+
 function shellOf(shells: ReadonlyArray<Shell>) {
   const files = bootFiles();
   if (files == null || files.length === 0 || shells.length === 0) {
@@ -981,18 +1193,30 @@ function shellOf(shells: ReadonlyArray<Shell>) {
   const islands: Array<Sent> = [];
   const instances = new Map<object, number>();
   const scopes: Array<Record<string, unknown>> = [];
+  const script = scriptOf(shells, checked);
+  const liveOf = (island: Shell) => {
+    const marked = markerOf(island);
+    return script != null && marked?.script === script.id
+      ? new Set(marked.live ?? [])
+      : new Set<string>();
+  };
   const scopeFor = (
     island: Shell,
     values: Record<string, unknown> | null,
+    live: ReadonlySet<string>,
   ): Sent["scope"] => {
     if (values == null) {
       return null;
     }
-    const marked =
-      island.scope == null ? null : Reflect.get(island.scope, SCOPE);
-    const sent: NonNullable<Sent["scope"]> = { at: null, names: [], own: {} };
+    const marked = markerOf(island);
+    const sent: NonNullable<Sent["scope"]> = {
+      at: null,
+      names: [],
+      own: {},
+      live: [...live],
+    };
     let shared: Record<string, unknown> | null = null;
-    if (isMarked(marked)) {
+    if (marked != null) {
       sent.at = instances.get(marked.instance) ?? scopes.length;
       if (sent.at === scopes.length) {
         instances.set(marked.instance, sent.at);
@@ -1001,7 +1225,7 @@ function shellOf(shells: ReadonlyArray<Shell>) {
       shared = scopes[sent.at] ?? null;
     }
     for (const [name, value] of Object.entries(values)) {
-      if (shared == null || (isMarked(marked) && marked.own.includes(name))) {
+      if (shared == null || (marked != null && marked.own.includes(name))) {
         sent.own[name] = value;
       } else {
         shared[name] = value;
@@ -1011,9 +1235,10 @@ function shellOf(shells: ReadonlyArray<Shell>) {
     return sent;
   };
   for (const island of shells) {
+    const live = liveOf(island);
     let values: Record<string, unknown> | null;
     try {
-      values = valuesOf(island, checked);
+      values = valuesOf(island, checked, live);
     } catch (error) {
       if (dev || !(error instanceof Error)) {
         throw error;
@@ -1022,9 +1247,10 @@ function shellOf(shells: ReadonlyArray<Shell>) {
       warnOnce(message, () => console.error(message));
       continue;
     }
+    const { page: _page, ...sent } = island;
     islands.push({
-      ...island,
-      scope: scopeFor(island, values),
+      ...sent,
+      scope: scopeFor(island, values, live),
       context: contextsOf(island, checked),
     });
   }
@@ -1032,7 +1258,7 @@ function shellOf(shells: ReadonlyArray<Shell>) {
     return null;
   }
   const [entry = ""] = files;
-  const data = serialize({ scopes, islands }, true).replaceAll(
+  const data = serialize({ scopes, islands, script }, true).replaceAll(
     "<",
     String.raw`\u003c`,
   );
@@ -1106,8 +1332,7 @@ function injected(
   );
 }
 
-function pageOf(event: RequestEvent) {
-  const source = event.url.searchParams.get("u");
+function pageOf(event: RequestEvent, source = event.url.searchParams.get("u")) {
   if (source?.startsWith("/") !== true) {
     return null;
   }
@@ -1304,10 +1529,120 @@ function privately(status: number, body: string | null = null) {
   });
 }
 
+const TOKENS_LIMIT = 64 * 1024;
+const TOKENS_COUNT = 64;
+
+async function askedFor(event: RequestEvent) {
+  const { method } = event.request;
+  if (method === "GET") {
+    return {
+      source: event.url.searchParams.get("u"),
+      tokens: event.url.searchParams.getAll("t"),
+    };
+  }
+  if (method !== "POST") {
+    return null;
+  }
+  const text = await event.request.text();
+  if (text.length > TOKENS_LIMIT) {
+    return null;
+  }
+  try {
+    const body: unknown = JSON.parse(text);
+    const source = typeof body === "object" && body != null && "u" in body ? body.u : null;
+    const tokens = typeof body === "object" && body != null && "t" in body ? body.t : null;
+    return {
+      source: typeof source === "string" ? source : null,
+      tokens: Array.isArray(tokens)
+        ? tokens.filter((token): token is string => typeof token === "string")
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function tokenOf(text: string): Token | null {
+  const payload = verified(text);
+  if (payload == null) {
+    return null;
+  }
+  try {
+    const value = deserialize(payload);
+    return typeof value === "object" && value != null && "r" in value && "m" in value
+      ? (value as Token)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function renderAlone(
+  texts: ReadonlyArray<string>,
+  event: RequestEvent,
+  page: URL,
+) {
+  if (texts.length === 0 || texts.length > TOKENS_COUNT) {
+    return null;
+  }
+  const tokens: Array<Token> = [];
+  for (const text of texts) {
+    const token = tokenOf(text);
+    if (token == null || !readersByName.has(token.r) || !freshBodies.has(token.m)) {
+      return null;
+    }
+    tokens.push(token);
+  }
+  try {
+    const values = new Map<string, Promise<unknown>>();
+    const found: Array<Fresh> = [];
+    for (const token of tokens) {
+      const read = readersByName.get(token.r);
+      const load = freshBodies.get(token.m);
+      if (read == null || load == null) {
+        return null;
+      }
+      let value = values.get(token.r);
+      if (value == null) {
+        value = Promise.resolve(read(event, page));
+        values.set(token.r, value);
+      }
+      const [{ body }, loaded] = await Promise.all([load(), value]);
+      const made = part(token.n, loaded, { private: true });
+      const context = new Map<unknown, unknown>(
+        token.c.map(([isSymbol, name, held]) => [
+          isSymbol ? Symbol.for(name) : name,
+          held,
+        ]),
+      );
+      const { result, reads } = reading(
+        () =>
+          render(Frame, {
+            props: { body, value: loaded, scope: token.s ?? undefined },
+            context,
+            idPrefix: `f${made.hash.slice(0, 6).replaceAll("-", "_")}`,
+          }).body,
+      );
+      found.push({ key: token.k, html: result, part: made, needs: needsOf(reads, made) });
+    }
+    return found;
+  } catch (error) {
+    if (dev) {
+      console.warn(error);
+    }
+    return null;
+  }
+}
+
 async function freshen(event: RequestEvent) {
-  const target = event.request.method === "GET" ? pageOf(event) : null;
-  if (target == null) {
+  const asked = await askedFor(event);
+  const target = asked == null ? null : pageOf(event, asked.source);
+  if (asked == null || target == null) {
     return privately(404);
+  }
+  const alone = await renderAlone(asked.tokens, event, target);
+  if (alone != null) {
+    return privately(200, serialize(alone, true));
   }
   const page = target.pathname;
   return tracedAsync(
@@ -1469,7 +1804,33 @@ function watchCookies(event: RequestEvent) {
   };
 }
 
+const installed = new WeakSet<object>();
+
 const handler: Handle = async ({ event, resolve }) => {
+  if (installed.has(event.locals)) {
+    if (dev) {
+      warnOnce("installed", () => {
+        console.warn(
+          coded(
+            "islands_handle_twice",
+            "The svelte-islands handle ran twice in one request, so the second one did nothing. The Vite plugin installs it for you, so remove it from hooks.server.ts, or set islands({ hooks: false }).",
+          ),
+        );
+      });
+    }
+    return resolve(event);
+  }
+  installed.add(event.locals);
+  if (dev && routeMap() == null) {
+    warnOnce("plugin", () => {
+      console.warn(
+        coded(
+          "islands_no_plugin",
+          "svelte-islands needs its Vite plugin. Add islands() from svelte-islands/vite next to sveltekit() in vite.config.ts.",
+        ),
+      );
+    });
+  }
   await startTracing(event);
   if (event.url.pathname.startsWith(settings.prefix)) {
     return respond(event);
@@ -1492,12 +1853,13 @@ const handler: Handle = async ({ event, resolve }) => {
 };
 
 /**
- * The SvelteKit handle that serves parts and deferred HTML and adds preload links.
- * Add it to `sequence()` in `hooks.server.ts`.
+ * The SvelteKit handle that serves parts and deferred HTML and adds preload
+ * links. The Vite plugin installs it for you; call it yourself only with
+ * `islands({ hooks: false })`, and put it first in `sequence()`.
  *
  * @param options Settings for the handle.
  */
-export function handle({
+export function islandsHandle({
   store = null,
   memory = config.memory,
   prepare = () => {},
@@ -1508,6 +1870,8 @@ export function handle({
   shareStreamed = false,
   speculation = false,
   viewTransitions = false,
+  key = null,
+  readers = {},
 }: {
   /** Persists parts, deferred HTML, and skeletons across restarts and servers. */
   store?: Store | null;
@@ -1538,7 +1902,29 @@ export function handle({
   speculation?: Speculation;
   /** Adds cross-document View Transitions to every page. The default is `false`. */
   viewTransitions?: boolean;
+  /**
+   * Signs what a page sends with each fresh island's request, so the server
+   * can render the island on its own. Give every server the same key, as a
+   * long random string; pass several to accept the older ones while you
+   * rotate, with the key to sign with first. The default is a random key for
+   * each server process.
+   */
+  key?: string | ReadonlyArray<string> | null;
+  /** The module whose exported readers fresh islands use, usually `src/islands.server.ts`. */
+  readers?: Record<string, unknown>;
 } = {}): Handle {
+  const given = (key == null ? [] : [key].flat()).filter((each) => each !== "");
+  if (given.length > 0) {
+    keys.accepted = given.map((each) => Buffer.from(each, "utf8"));
+    keys.sign = keys.accepted[0] ?? keys.sign;
+    keys.isRandom = false;
+  }
+  for (const [name, value] of Object.entries(readers)) {
+    if (isReader(value)) {
+      readerNames.set(value, name);
+      readersByName.set(name, value);
+    }
+  }
   config.store = store;
   config.memory = memory;
   config.prepare = prepare;

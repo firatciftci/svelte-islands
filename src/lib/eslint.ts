@@ -1,4 +1,5 @@
 import type { ESLint, Rule, Scope } from "eslint";
+import { csrOfPage } from "./routes.js";
 
 type Call = Parameters<NonNullable<Rule.RuleListener["CallExpression"]>>[0];
 type Argument = Call["arguments"][number];
@@ -263,7 +264,45 @@ const stablePartName: Rule.RuleModule = {
   },
 };
 
+const CLIENT_ONLY = new Set(["$app/navigation", "$app/forms"]);
+
+const noNavigationOnShellPage: Rule.RuleModule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep `$app/navigation` and `$app/forms` out of pages with `csr = false`",
+    },
+    messages: {
+      client:
+        "This page sets csr = false, so SvelteKit's client doesn't run on it, and {{source}} does nothing here. The page's script still runs for its islands, but links and forms work without JavaScript.",
+    },
+    schema: [],
+  },
+  create(context) {
+    if (
+      !context.filename.endsWith("+page.svelte") ||
+      csrOfPage(context.filename) !== false
+    ) {
+      return {};
+    }
+    return {
+      ImportDeclaration(node) {
+        const source = String(node.source.value);
+        if (CLIENT_ONLY.has(source)) {
+          context.report({
+            node: node.source,
+            messageId: "client",
+            data: { source },
+          });
+        }
+      },
+    };
+  },
+};
+
 const rules = {
+  "no-navigation-on-shell-page": noNavigationOnShellPage,
   "no-public-per-visitor-part": noPublicPerVisitorPart,
   "no-server-import-in-client": noServerImportInClient,
   "no-loaded-in-client": noLoadedInClient,
@@ -296,6 +335,7 @@ export default {
       name: "svelte-islands/recommended",
       plugins: { "svelte-islands": plugin },
       rules: {
+        "svelte-islands/no-navigation-on-shell-page": "error",
         "svelte-islands/no-public-per-visitor-part": "warn",
         "svelte-islands/no-server-import-in-client": "error",
         "svelte-islands/no-loaded-in-client": "error",

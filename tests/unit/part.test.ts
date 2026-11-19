@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { deserialize, islands, Part, serialize } from "#lib/part.js";
+import { deserialize, islandsTransport, Part, serialize } from "#lib/part.js";
 
 function made(name: string, value: unknown, isPrivate = false) {
   return new Part({
@@ -15,7 +15,7 @@ function made(name: string, value: unknown, isPrivate = false) {
 describe("serialize", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    islands();
+    islandsTransport();
   });
 
   it.each([
@@ -60,7 +60,7 @@ describe("serialize", () => {
 
 describe("part", () => {
   beforeEach(() => {
-    islands({ inline: 4096 });
+    islandsTransport({ inline: 4096 });
   });
 
   it("stays inline up to the limit and travels by reference above it", () => {
@@ -77,7 +77,7 @@ describe("part", () => {
   });
 
   it("normalizes the URL prefix", () => {
-    expect(islands({ prefix: "/x" })).toBeTruthy();
-    islands({ prefix: "/_parts/" });
+    expect(islandsTransport({ prefix: "/x" })).toBeTruthy();
+    islandsTransport({ prefix: "/_parts/" });
   });
 });

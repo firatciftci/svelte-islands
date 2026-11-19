@@ -62,7 +62,7 @@ describe("the part server", () => {
 
   async function serve(
     event: RequestEvent,
-    handler: ReturnType<Server["handle"]>,
+    handler: ReturnType<Server["islandsHandle"]>,
   ) {
     return handler({ event, resolve: async () => new Response("page") });
   }
@@ -75,7 +75,7 @@ describe("the part server", () => {
   const large = { rows: "x".repeat(8000) };
 
   it("serves a part it made, immutably", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const made = publish(large);
     const response = await serve(
       eventFor(`/_parts/${made.hash}.json`),
@@ -100,7 +100,7 @@ describe("the part server", () => {
   });
 
   it("answers tabs left open from before file names ended in .json", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const made = publish(large);
     const part = await serve(eventFor(`/_parts/${made.hash}`), handler);
     expect(part.status).toBe(200);
@@ -110,7 +110,7 @@ describe("the part server", () => {
   });
 
   it("answers 304 to a matching validator, compressed or not", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const made = publish(large);
     for (const etag of [`"${made.hash}.json"`, `"${made.hash}.json-br"`]) {
       const response = await serve(
@@ -124,7 +124,7 @@ describe("the part server", () => {
   });
 
   it("compresses with Brotli when the browser accepts it", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const made = publish(large);
     const event = eventFor(`/_parts/${made.hash}.json`, {
       headers: { "accept-encoding": "gzip, br" },
@@ -139,7 +139,7 @@ describe("the part server", () => {
   });
 
   it("leaves small parts and other browsers uncompressed", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const small = publish({ a: 1 });
     const big = publish(large);
     const asks = [
@@ -157,7 +157,7 @@ describe("the part server", () => {
   });
 
   it("can turn compression off", async () => {
-    const handler = server.handle({ compress: false });
+    const handler = server.islandsHandle({ compress: false });
     const made = publish(large);
     const response = await serve(
       eventFor(`/_parts/${made.hash}.json`, {
@@ -174,7 +174,7 @@ describe("the part server", () => {
     ["a dotted name", "/_parts/aaaaaaaaaaaaaaaaaaaaaa.js"],
     ["a slash", "/_parts/aaaaaaaaaaaaaaaaaaaaaa/x"],
   ])("answers 404 to %s", async (_, path) => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const fetcher = vi.fn(async () => new Response("{}"));
     const response = await serve(eventFor(path, { fetcher }), handler);
     expect(response.status).toBe(404);
@@ -182,7 +182,7 @@ describe("the part server", () => {
   });
 
   it("refuses to write", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const made = publish(large);
     const response = await serve(
       eventFor(`/_parts/${made.hash}.json`, { method: "POST" }),
@@ -192,7 +192,7 @@ describe("the part server", () => {
   });
 
   it("answers an unknown part with 404 and no-store", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const response = await serve(
       eventFor(`/_parts/${"a".repeat(22)}.json`),
       handler,
@@ -217,7 +217,7 @@ describe("the part server", () => {
       ["an encoded dot segment", "/%2e/_parts/abc"],
       ["a walk out and back in", "/_parts/../_parts/abc"],
     ])("refuses %s, for data and for HTML", async (_, source) => {
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       for (const file of [`${missing}.json`, `${missing}.html`]) {
         const fetcher = vi.fn(async (_target: URL) => new Response("{}"));
         const response = await serve(
@@ -238,14 +238,14 @@ describe("the part server", () => {
     });
 
     it("reruns the page's data and returns the part it makes", async () => {
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       const value = { rows: "y".repeat(8000) };
       enter(eventFor("/probe"));
       const { hash } = server.part("thing", value);
       vi.resetModules();
       server = await import("#lib/server.js");
       ({ enter } = await import("../stubs/server.js"));
-      const fresh = server.handle();
+      const fresh = server.islandsHandle();
       expect(handler).not.toBe(fresh);
       const fetcher = vi.fn(async (target: URL, init: RequestInit) => {
         enter(
@@ -270,7 +270,7 @@ describe("the part server", () => {
     });
 
     it("shares one run and then stops rerunning for misses", async () => {
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       const fetcher = vi.fn(async () => new Response("{}"));
       const event = () =>
         eventFor(`/_parts/${missing}.json?u=/page`, { fetcher });
@@ -301,13 +301,13 @@ describe("the part server", () => {
     }
 
     async function forgotten(values: Array<unknown>) {
-      server.handle();
+      server.islandsHandle();
       enter(eventFor("/probe"));
       const hashes = values.map((value) => server.part("thing", value).hash);
       vi.resetModules();
       server = await import("#lib/server.js");
       ({ enter } = await import("../stubs/server.js"));
-      return { handler: server.handle(), hashes };
+      return { handler: server.islandsHandle(), hashes };
     }
 
     it("publishes only the part it was asked for when the visitor sent cookies", async () => {
@@ -343,7 +343,7 @@ describe("the part server", () => {
     });
 
     it("runs at most its concurrency under a flood of random names", async () => {
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       let running = 0;
       let most = 0;
       const fetcher = vi.fn(async () => {
@@ -372,7 +372,7 @@ describe("the part server", () => {
     });
 
     it("keeps different languages apart", async () => {
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       const fetcher = vi.fn(async () => new Response("{}"));
       for (const language of ["en", "fr", "en"]) {
         await serve(
@@ -387,7 +387,7 @@ describe("the part server", () => {
     });
 
     it("answers 503 with retry-after when too many are waiting", async () => {
-      const handler = server.handle({ rebuild: { concurrency: 1, queue: 0 } });
+      const handler = server.islandsHandle({ rebuild: { concurrency: 1, queue: 0 } });
       let open = () => {};
       const fetcher = vi.fn(
         async () =>
@@ -416,7 +416,7 @@ describe("the part server", () => {
     });
 
     it("answers 503 when a rerun takes too long", async () => {
-      const handler = server.handle({ rebuild: { timeout: 5 } });
+      const handler = server.islandsHandle({ rebuild: { timeout: 5 } });
       const response = await serve(
         eventFor(`/_parts/${missing}.json?u=/a`, {
           fetcher: async () => new Promise<Response>(() => {}),
@@ -427,7 +427,7 @@ describe("the part server", () => {
     });
 
     it("can be turned off", async () => {
-      const handler = server.handle({ rebuild: false });
+      const handler = server.islandsHandle({ rebuild: false });
       const fetcher = vi.fn(async () => new Response("{}"));
       const response = await serve(
         eventFor(`/_parts/${missing}.json?u=/a`, { fetcher }),
@@ -470,7 +470,7 @@ describe("the part server", () => {
 
     it("never reach the store or a public URL", async () => {
       const { held, store } = memoryStore();
-      const handler = server.handle({ store });
+      const handler = server.islandsHandle({ store });
       const made = publish(secret, { private: true });
       await Promise.resolve();
       expect(held.values().toArray().join("")).not.toContain("s3cret-token");
@@ -482,7 +482,7 @@ describe("the part server", () => {
     });
 
     it("stay inline however large they are", () => {
-      server.handle();
+      server.islandsHandle();
       const made = publish(secret, { private: true });
       expect(made.isPrivate).toBe(true);
       expect(made.isInline).toBe(true);
@@ -490,7 +490,7 @@ describe("the part server", () => {
     });
 
     it("are not collected by a rebuild", async () => {
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       const made = publish(secret, { private: true });
       const fetcher = vi.fn(async (target: URL, init: RequestInit) => {
         enter(
@@ -511,7 +511,7 @@ describe("the part server", () => {
     it("add no preload link", async () => {
       const event = eventFor("/page");
       enter(event);
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       server.part("thing", secret, { private: true, fetch: "preload" });
       let transformed = "";
       await handler({
@@ -529,14 +529,23 @@ describe("the part server", () => {
     });
 
     it("cannot hide inside a public part", () => {
-      server.handle();
+      server.islandsHandle();
       const inner = publish(secret, { private: true });
       expect(() => publish({ inner })).toThrow(/private part/u);
     });
   });
 
   describe("the warning about per-visitor data", () => {
+    const routes = globalThis as {
+      __svelteIslandsCsr?: Record<string, boolean | null>;
+    };
+
+    afterEach(() => {
+      delete routes.__svelteIslandsCsr;
+    });
+
     async function developing() {
+      routes.__svelteIslandsCsr = {};
       vi.resetModules();
       vi.doMock("$app/env", () => ({ dev: true, building: false }));
       server = await import("#lib/server.js");
@@ -545,7 +554,7 @@ describe("the part server", () => {
     }
 
     async function visit(
-      handler: ReturnType<Server["handle"]>,
+      handler: ReturnType<Server["islandsHandle"]>,
       load: (event: RequestEvent) => void,
     ) {
       const event = eventFor("/page");
@@ -565,7 +574,7 @@ describe("the part server", () => {
 
     it("warns once per part when a public part follows a cookie read", async () => {
       const warn = await developing();
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       const load = (event: RequestEvent) => {
         event.cookies.get("session");
         server.part("account", large);
@@ -578,7 +587,7 @@ describe("the part server", () => {
 
     it("stays quiet for private parts and pages without cookies", async () => {
       const warn = await developing();
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       await visit(handler, (event) => {
         event.cookies.get("session");
         server.part("account", large, { private: true });
@@ -591,7 +600,7 @@ describe("the part server", () => {
 
     it("can be silenced", async () => {
       const warn = await developing();
-      const handler = server.handle({ warnOnCookies: false });
+      const handler = server.islandsHandle({ warnOnCookies: false });
       await visit(handler, (event) => {
         event.cookies.get("session");
         server.part("account", large);
@@ -605,7 +614,7 @@ describe("the part server", () => {
       server = await import("#lib/server.js");
       ({ enter } = await import("../stubs/server.js"));
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       await visit(handler, (event) => {
         event.cookies.get("session");
         server.part("account", large);
@@ -616,7 +625,7 @@ describe("the part server", () => {
 
   it("writes public parts to the store, once each", async () => {
     const { held, store } = memoryStore();
-    server.handle({ store });
+    server.islandsHandle({ store });
     const set = vi.spyOn(store, "set");
     const made = publish(large);
     publish(large);
@@ -641,7 +650,7 @@ describe("the part server", () => {
 
     async function pageWith(
       event: RequestEvent,
-      handler: ReturnType<Server["handle"]>,
+      handler: ReturnType<Server["islandsHandle"]>,
     ) {
       enter(event);
       return handler({
@@ -655,7 +664,7 @@ describe("the part server", () => {
 
     it("holds the response until new parts are stored", async () => {
       const { finished, store, finish } = slowStore();
-      const handler = server.handle({ store });
+      const handler = server.islandsHandle({ store });
       const response = pageWith(eventFor("/page"), handler);
       let isDone = false;
       void response.then(() => {
@@ -673,7 +682,7 @@ describe("the part server", () => {
     it("answers anyway when the store is too slow", async () => {
       const { store } = slowStore();
       const started = Date.now();
-      await pageWith(eventFor("/page"), server.handle({ store }));
+      await pageWith(eventFor("/page"), server.islandsHandle({ store }));
       expect(Date.now() - started).toBeGreaterThanOrEqual(900);
       expect(Date.now() - started).toBeLessThan(3000);
     });
@@ -691,13 +700,13 @@ describe("the part server", () => {
           },
         },
       });
-      await pageWith(event, server.handle({ store }));
+      await pageWith(event, server.islandsHandle({ store }));
       expect(kept).toHaveLength(1);
     });
 
     it("doesn't wait when nothing new was made", async () => {
       const { store, finish } = slowStore();
-      const handler = server.handle({ store });
+      const handler = server.islandsHandle({ store });
       const first = pageWith(eventFor("/page"), handler);
       await new Promise((resolve) => {
         setTimeout(resolve, 5);
@@ -713,7 +722,7 @@ describe("the part server", () => {
   it("reads a part from the store after memory forgets it", async () => {
     const { held, store } = memoryStore();
     held.set(`p:${"b".repeat(22)}`, "stored");
-    const handler = server.handle({ store });
+    const handler = server.islandsHandle({ store });
     const response = await serve(
       eventFor(`/_parts/${"b".repeat(22)}.json`),
       handler,
@@ -722,7 +731,7 @@ describe("the part server", () => {
   });
 
   it("survives a store that fails", async () => {
-    const handler = server.handle({
+    const handler = server.islandsHandle({
       store: {
         get: async () => {
           throw new Error("down");
@@ -746,7 +755,7 @@ describe("the part server", () => {
   });
 
   it("drops the oldest parts past its memory budget", async () => {
-    const handler = server.handle({ memory: 10_000 });
+    const handler = server.islandsHandle({ memory: 10_000 });
     const first = publish({ rows: "a".repeat(6000) });
     const second = publish({ rows: "b".repeat(6000) });
     expect(
@@ -758,7 +767,7 @@ describe("the part server", () => {
   });
 
   it("passes every other request through", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const response = await serve(eventFor("/page"), handler);
     expect(await response.text()).toBe("page");
   });
@@ -766,7 +775,7 @@ describe("the part server", () => {
   it("adds a preload link for parts that ask for one", async () => {
     const event = eventFor("/page");
     enter(event);
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const made = server.part("thing", large, { fetch: "preload" });
     let transformed = "";
     await handler({
@@ -824,12 +833,13 @@ describe("pages without SvelteKit's client", () => {
         prefetch: true,
         scope,
         context,
+        page: null,
       });
     return made;
   }
 
   async function page(
-    handler: ReturnType<Server["handle"]>,
+    handler: ReturnType<Server["islandsHandle"]>,
     html: string,
     fill: () => void = () => {},
   ) {
@@ -898,7 +908,7 @@ describe("pages without SvelteKit's client", () => {
     it("decides a shell page from the route's csr, not the HTML", async () => {
       routes.__svelteIslandsCsr = { "/page": false };
       const html = await page(
-        server.handle(),
+        server.islandsHandle(),
         `<head></head><body>${KIT}</body>`,
         () => {
           record(null);
@@ -910,7 +920,7 @@ describe("pages without SvelteKit's client", () => {
     it("falls back to the HTML for a route it couldn't read", async () => {
       routes.__svelteIslandsCsr = { "/page": null };
       const html = await page(
-        server.handle(),
+        server.islandsHandle(),
         `<head></head><body>${KIT}</body>`,
         () => {
           record(null);
@@ -923,7 +933,7 @@ describe("pages without SvelteKit's client", () => {
       await load(true);
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       routes.__svelteIslandsCsr = { "/page": true };
-      const handler = server.handle();
+      const handler = server.islandsHandle();
       for (const _ of [1, 2]) {
         const html = await page(handler, "<head></head><body></body>", () => {
           record(null);
@@ -939,7 +949,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("send each page value once per component, and keep values from around an island apart", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const instance = {};
     const marked = (values: object, own: Array<string> = []) => ({
       ...values,
@@ -963,7 +973,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("get the boot script, each island's values, and its named contexts but not SvelteKit's", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const html = await page(handler, "<head></head><body></body>", () => {
       record(
         { count: 2, when: new Date(0) },
@@ -993,7 +1003,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("escape the island data so it can't close its script", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const html = await page(handler, "<head></head><body></body>", () => {
       record({ text: "</script><script>alert(1)</script>" });
     });
@@ -1004,7 +1014,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("leave pages with SvelteKit's client alone", async () => {
-    const handler = server.handle({ speculation: "prerender" });
+    const handler = server.islandsHandle({ speculation: "prerender" });
     const html = await page(handler, `<head></head><body>${KIT}</body>`, () => {
       record({ count: 2 });
     });
@@ -1014,7 +1024,7 @@ describe("pages without SvelteKit's client", () => {
 
   it("throw in development when an island reads a function from the page", async () => {
     await load(true);
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     await expect(
       page(handler, "<head></head><body></body>", () => {
         record({ shout: () => "" });
@@ -1024,7 +1034,7 @@ describe("pages without SvelteKit's client", () => {
 
   it("leave such an island as server HTML in production", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const html = await page(handler, "<head></head><body></body>", () => {
       record({ shout: () => "" });
     });
@@ -1033,7 +1043,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("get speculation rules when asked, and every page gets view transitions", async () => {
-    const handler = server.handle({
+    const handler = server.islandsHandle({
       speculation: "prefetch",
       viewTransitions: true,
     });
@@ -1046,8 +1056,45 @@ describe("pages without SvelteKit's client", () => {
     expect(routed).toContain("@view-transition");
   });
 
+  it("warns once in dev when the Vite plugin isn't installed", async () => {
+    vi.resetModules();
+    vi.doMock("$app/env", () => ({ dev: true, building: false }));
+    server = await import("#lib/server.js");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const handler = server.islandsHandle();
+    for (const path of ["/one", "/two"]) {
+      await handler({
+        event: eventFor(path),
+        resolve: async () => new Response("page"),
+      });
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("islands_no_plugin");
+    warn.mockRestore();
+  });
+
+  it("runs once when the handle is installed twice, and warns in dev", async () => {
+    vi.resetModules();
+    vi.doMock("$app/env", () => ({ dev: true, building: false }));
+    server = await import("#lib/server.js");
+    Object.assign(globalThis, { __svelteIslandsCsr: {} });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const handler = server.islandsHandle();
+    const event = eventFor("/page");
+    const resolve = vi.fn(async () => new Response("page"));
+    await handler({
+      event,
+      resolve: async (inner, options) => handler({ event: inner, resolve: async (again) => resolve(again, options) }),
+    });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("islands_handle_twice");
+    warn.mockRestore();
+    Reflect.deleteProperty(globalThis, "__svelteIslandsCsr");
+  });
+
   it("make fresh parts from the fallback, without reading, outside a fresh request", async () => {
-    server.handle();
+    server.islandsHandle();
     enter(eventFor("/page"));
     const read = vi.fn(() => ({ name: "Ada" }));
     const made = await server.fresh("visitor", read, { name: "guest" });
@@ -1057,7 +1104,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("leaves the query out of a part's page, so no token lands in the markup", () => {
-    server.handle();
+    server.islandsHandle();
     enter(eventFor("/reset?token=secret&utm_source=mail"));
     const made = server.part("thing", { rows: "x".repeat(8000) });
     expect(made.source).toBe("/reset");
@@ -1065,7 +1112,7 @@ describe("pages without SvelteKit's client", () => {
 
   it("warns once in production when fresh islands can't render, however many pages fail", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     for (const page of ["/one", "/two", "/three"]) {
       await handler({
         event: eventFor(`/_parts/fresh?u=${page}`, {
@@ -1080,7 +1127,7 @@ describe("pages without SvelteKit's client", () => {
 
   it("doesn't warn when a fresh request names a page that doesn't exist", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const response = await handler({
       event: eventFor("/_parts/fresh?u=/nowhere", {
         fetcher: async () => new Response(null, { status: 404 }),
@@ -1118,6 +1165,7 @@ describe("pages without SvelteKit's client", () => {
             prefetch: true,
             scope: null,
             context: new Map(),
+            page: null,
           });
       }
       return new Response("page");
@@ -1125,7 +1173,7 @@ describe("pages without SvelteKit's client", () => {
   }
 
   async function askFresh(
-    handler: ReturnType<Server["handle"]>,
+    handler: ReturnType<Server["islandsHandle"]>,
     page: string,
     fetcher: ReturnType<typeof freshRender>,
   ) {
@@ -1136,7 +1184,7 @@ describe("pages without SvelteKit's client", () => {
   }
 
   it("stop rendering a page for fresh requests once it showed no fresh islands", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const fetcher = freshRender(0);
     expect((await askFresh(handler, "/about", fetcher)).status).toBe(200);
     expect((await askFresh(handler, "/about", fetcher)).status).toBe(404);
@@ -1144,7 +1192,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("keep answering a page that has fresh islands, even when the queue is full", async () => {
-    const handler = server.handle({ rebuild: { concurrency: 1, queue: 0 } });
+    const handler = server.islandsHandle({ rebuild: { concurrency: 1, queue: 0 } });
     const cart = freshRender(1);
     expect((await askFresh(handler, "/shop", cart)).status).toBe(200);
     let open = () => {};
@@ -1171,7 +1219,7 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("render at most the rebuild concurrency for a flood of unknown pages", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     let running = 0;
     let most = 0;
     const fetcher = vi.fn(async () => {
@@ -1198,13 +1246,265 @@ describe("pages without SvelteKit's client", () => {
   });
 
   it("answer a fresh request for a page outside the site with 404", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const response = await handler({
       event: eventFor("/_parts/fresh?u=https://elsewhere.test/"),
       resolve: async () => new Response("page"),
     });
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+});
+
+describe("fresh islands with a reader", () => {
+  let server: Server;
+  let part: typeof PartModule;
+  let enter: (event: RequestEvent) => void;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.doMock("$app/env", () => ({ dev: false, building: false }));
+    server = await import("#lib/server.js");
+    part = await import("#lib/part.js");
+    ({ enter } = await import("../stubs/server.js"));
+  });
+
+  type Cart = { items: number };
+
+  function counted() {
+    const renders = { count: 0 };
+    const body = createRawSnippet(
+      (value: () => Cart, scope: () => { label: string } | undefined) => ({
+        render: () => {
+          renders.count++;
+          return `<p>${scope()?.label ?? "none"}: ${value().items} items</p>`;
+        },
+      }),
+    );
+    server.registerFresh({ cart01: async () => ({ body }) });
+    return { body, renders };
+  }
+
+  async function tokensFrom(
+    read: Parameters<Server["fresh"]>[1],
+    {
+      islands = 1,
+      scope = { label: "Cart" },
+      module = "cart01",
+    }: {
+      islands?: number;
+      scope?: object | null;
+      module?: string;
+    } = {},
+  ) {
+    enter(eventFor("/shop"));
+    const tokens: Array<string | null> = [];
+    for (let index = 0; index < islands; index++) {
+      const made = await server.fresh("cart", read, { items: 0 });
+      const adopted = part.scope()?.adopt({
+        part: made,
+        key: `cart-${index}`,
+        render: "fresh",
+        as: "div",
+        body: raw("<p>0 items</p>"),
+        className: null,
+        why: null,
+        module,
+        hydrate: null,
+        reveal: "visible",
+        margin: null,
+        media: null,
+        prefetch: true,
+        scope,
+        context: new Map(),
+        page: null,
+      });
+      tokens.push(adopted?.token ?? null);
+    }
+    return tokens;
+  }
+
+  async function ask(
+    handler: ReturnType<Server["islandsHandle"]>,
+    tokens: ReadonlyArray<string | null>,
+    { method = "GET" }: { method?: "GET" | "POST" } = {},
+  ) {
+    const fetcher = vi.fn(async () => new Response(null, { status: 404 }));
+    const query = tokens
+      .map((token) => `&t=${encodeURIComponent(token ?? "")}`)
+      .join("");
+    const event =
+      method === "GET"
+        ? eventFor(`/_parts/fresh?u=/shop${query}`, { fetcher })
+        : eventFor("/_parts/fresh", { fetcher, method: "POST" });
+    if (method === "POST") {
+      Object.assign(event, {
+        request: new Request(event.url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ u: "/shop", t: tokens }),
+        }),
+      });
+    }
+    const response = await handler({
+      event,
+      resolve: async () => new Response("page"),
+    });
+    const found =
+      response.status === 200
+        ? (part.deserialize(await response.text()) as Array<{
+            key: string;
+            html: string;
+          }>)
+        : null;
+    return {
+      response,
+      found,
+      isWholePage: fetcher.mock.calls.length > 0 || response.status !== 200,
+    };
+  }
+
+  it("runs one reader and renders one island, without rendering the page again", async () => {
+    const read = vi.fn(() => ({ items: 3 }));
+    const cart = server.reader(read);
+    const handler = server.islandsHandle({ key: "test", readers: { cart } });
+    const { renders } = counted();
+    const tokens = await tokensFrom(cart);
+    expect(read).not.toHaveBeenCalled();
+    renders.count = 0;
+    const { found, isWholePage } = await ask(handler, tokens);
+    expect(isWholePage).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(renders.count).toBe(1);
+    expect(found?.map((island) => island.key)).toStrictEqual(["cart-0"]);
+    expect(found?.[0]?.html).toContain("Cart: 3 items");
+  });
+
+  it("runs a reader once for every island that uses it", async () => {
+    const read = vi.fn(() => ({ items: 5 }));
+    const cart = server.reader(read);
+    const handler = server.islandsHandle({ key: "test", readers: { cart } });
+    const { renders } = counted();
+    const tokens = await tokensFrom(cart, { islands: 2 });
+    renders.count = 0;
+    const { found } = await ask(handler, tokens);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(renders.count).toBe(2);
+    expect(found?.map((island) => island.key)).toStrictEqual([
+      "cart-0",
+      "cart-1",
+    ]);
+  });
+
+  it("gives a reader the visitor's request and the page's URL", async () => {
+    const read = vi.fn((event: RequestEvent, page: URL) => ({
+      items: event.url.pathname === "/_parts/fresh" && page.pathname === "/shop" ? 1 : 0,
+    }));
+    const cart = server.reader(read);
+    const handler = server.islandsHandle({ key: "test", readers: { cart } });
+    counted();
+    const { found } = await ask(handler, await tokensFrom(cart));
+    expect(found?.[0]?.html).toContain("Cart: 1 items");
+  });
+
+  it("takes the tokens in a POST body when they don't fit in the query", async () => {
+    const cart = server.reader(() => ({ items: 4 }));
+    const handler = server.islandsHandle({ key: "test", readers: { cart } });
+    counted();
+    const tokens = await tokensFrom(cart);
+    const { found, isWholePage } = await ask(handler, tokens, {
+      method: "POST",
+    });
+    expect(isWholePage).toBe(false);
+    expect(found?.[0]?.html).toContain("Cart: 4 items");
+  });
+
+  it("renders the whole page when a token was changed", async () => {
+    const read = vi.fn(() => ({ items: 3 }));
+    const cart = server.reader(read);
+    const handler = server.islandsHandle({ key: "test", readers: { cart } });
+    counted();
+    const token = (await tokensFrom(cart))[0] ?? "";
+    const [payload = "", signature = ""] = token.split(".");
+    const changed = Buffer.from(
+      Buffer.from(payload, "base64url")
+        .toString("utf8")
+        .replace("Cart", "Evil"),
+      "utf8",
+    ).toString("base64url");
+    const { isWholePage } = await ask(handler, [`${changed}.${signature}`]);
+    expect(isWholePage).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("accepts an older key while it rotates, and refuses it after", async () => {
+    const cart = server.reader(() => ({ items: 2 }));
+    server.islandsHandle({ key: "old", readers: { cart } });
+    counted();
+    const tokens = await tokensFrom(cart);
+    const rotating = server.islandsHandle({
+      key: ["new", "old"],
+      readers: { cart },
+    });
+    expect((await ask(rotating, tokens)).isWholePage).toBe(false);
+    const rotated = server.islandsHandle({ key: "new", readers: { cart } });
+    expect((await ask(rotated, tokens)).isWholePage).toBe(true);
+  });
+
+  it("renders the whole page when any island has no token", async () => {
+    const cart = server.reader(() => ({ items: 2 }));
+    const handler = server.islandsHandle({ key: "test", readers: { cart } });
+    counted();
+    const token = (await tokensFrom(cart))[0] ?? "";
+    expect((await ask(handler, [token, "nonsense"])).isWholePage).toBe(true);
+    expect((await ask(handler, [])).isWholePage).toBe(true);
+    expect(
+      (await ask(handler, Array.from({ length: 65 }, () => token))).isWholePage,
+    ).toBe(true);
+  });
+
+  it("gives no token to an island whose read isn't an exported reader", async () => {
+    const cart = server.reader(() => ({ items: 2 }));
+    server.islandsHandle({ key: "test", readers: { cart } });
+    counted();
+    expect(await tokensFrom(() => ({ items: 2 }))).toStrictEqual([null]);
+    expect(
+      await tokensFrom(server.reader(() => ({ items: 2 }))),
+    ).toStrictEqual([null]);
+  });
+
+  it("gives no token when the island's code isn't registered, or its scope can't be sent", async () => {
+    const cart = server.reader(() => ({ items: 2 }));
+    server.islandsHandle({ key: "test", readers: { cart } });
+    counted();
+    expect(await tokensFrom(cart, { module: "elsewhere" })).toStrictEqual([
+      null,
+    ]);
+    expect(
+      await tokensFrom(cart, { scope: { label: () => "Cart" } }),
+    ).toStrictEqual([null]);
+  });
+
+  it("warns once in production when no key is set, since each server makes up its own", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const cart = server.reader(() => ({ items: 2 }));
+    server.islandsHandle({ readers: { cart } });
+    counted();
+    await tokensFrom(cart);
+    await tokensFrom(cart);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("islands_fresh_key");
+    warn.mockRestore();
+  });
+
+  it("keeps the signed scope of a typical island under 1 KiB", async () => {
+    const cart = server.reader(() => ({ items: 2 }));
+    server.islandsHandle({ key: "test", readers: { cart } });
+    counted();
+    const [found] = await tokensFrom(cart, {
+      scope: { label: "Cart", currency: "USD", locale: "en-US", count: 3 },
+    });
+    expect(found?.length).toBeLessThan(1024);
   });
 });
 
@@ -1276,7 +1576,7 @@ describe("tracing", () => {
   }
 
   it("records the page and each part under SvelteKit's span", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const event = traced("/page");
     await handler({
       event,
@@ -1310,7 +1610,7 @@ describe("tracing", () => {
   });
 
   it("records each fresh request with its outcome", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     for (let turn = 0; turn < 2; turn++) {
       await handler({
         event: traced("/_parts/fresh?u=/empty"),
@@ -1324,7 +1624,7 @@ describe("tracing", () => {
   });
 
   it("loads nothing when SvelteKit's tracing is off", async () => {
-    const handler = server.handle();
+    const handler = server.islandsHandle();
     const event = eventFor("/page");
     await handler({
       event,

@@ -4,7 +4,6 @@ import { watchErrors } from "./helpers.ts";
 
 const BASE = "http://127.0.0.1:5301";
 const STATIC = "http://127.0.0.1:5303";
-const isSplit = process.env.FIXTURE_PLUGIN !== "0";
 
 async function visit(page: Page, name: string) {
   await page.context().addCookies([
@@ -103,7 +102,6 @@ test.describe("fresh islands", () => {
   test("on a page with csr = false, the island boot fills fresh islands", async ({
     page,
   }) => {
-    test.skip(!isSplit, "needs the Vite plugin");
     await visit(page, "Ada");
     await page.goto("/fresh/shell");
     await expect(page.getByTestId("visitor-name")).toHaveText("Ada");
@@ -119,5 +117,56 @@ test.describe("fresh islands", () => {
     await expect(page.getByTestId("visitor-name")).toHaveText("guest");
     await page.getByTestId("visitor-press").click();
     await expect(page.getByTestId("visitor-press")).toHaveText("pressed 1");
+  });
+});
+
+test.describe("fresh islands with a reader", () => {
+  test("a fresh request runs the reader alone, without the page's load", async ({
+    page,
+    request,
+    browserName,
+  }) => {
+    const errors = watchErrors(page);
+    const name = `Lin-${browserName}-${Date.now()}`;
+    await visit(page, name);
+    const answered = page.waitForResponse((response) =>
+      response.url().includes("/_parts/fresh"),
+    );
+    await page.goto("/fresh/reader");
+    const response = await answered;
+    expect(response.url()).toContain("t=");
+    await expect(page.getByTestId("visitor-name")).toHaveText(
+      `Welcome back, ${name}`,
+    );
+    await page.getByTestId("visitor-press").click();
+    await expect(page.getByTestId("visitor-press")).toHaveText("pressed 1");
+    const counts = await request.get(
+      `/fresh/reader/counts?name=${encodeURIComponent(name)}`,
+    );
+    expect(await counts.json()).toStrictEqual({ loads: 1, reads: 1 });
+    expect(errors).toStrictEqual([]);
+  });
+
+  test("a prerendered page fills its fresh island through the reader", async ({
+    page,
+  }) => {
+    await visit(page, "Ada");
+    await page.goto("/fresh/reader/prerendered");
+    await expect(page.getByTestId("visitor-name")).toHaveText("Ada");
+  });
+
+  test("a token signed by one server works on another with the same key", async ({
+    page,
+    request,
+  }) => {
+    const html = await (await request.get("/fresh/reader/prerendered")).text();
+    const token = /data-island-fresh="([^"]+)"/u.exec(html)?.[1] ?? "";
+    expect(token).not.toBe("");
+    await visit(page, "Grace");
+    const other = await page.request.get(
+      `http://127.0.0.1:5302/_parts/fresh?u=/fresh/reader/prerendered&t=${encodeURIComponent(token)}`,
+    );
+    expect(other.status()).toBe(200);
+    expect(await other.text()).toContain("Grace");
   });
 });

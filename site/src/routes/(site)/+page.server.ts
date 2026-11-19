@@ -5,22 +5,12 @@ import { render } from "#lib/server/markdown.js";
 import recorded from "../../../../docs/benchmark.json";
 
 const SETUP = `\`\`\`ts
-/// file: src/hooks.ts
-import { islands } from "svelte-islands";
+/// file: vite.config.ts
+import { sveltekit } from "@sveltejs/kit/vite";
+import { islands } from "svelte-islands/vite";
+import { defineConfig } from "vite";
 
-export const transport = islands();
-\`\`\`
-
-\`\`\`ts
-/// file: src/hooks.server.ts
-import { handle as islands } from "svelte-islands/server";
-
-export const handle = islands();
-\`\`\`
-
-\`\`\`ts
-/// file: src/routes/+layout.svelte
-import "svelte-islands/styles.css";
+export default defineConfig({ plugins: [sveltekit(), islands()] });
 \`\`\`
 `;
 

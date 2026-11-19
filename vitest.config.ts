@@ -25,6 +25,7 @@ export default defineConfig({
       "$app/navigation": local("tests/stubs/navigation.ts"),
       "$app/paths": local("tests/stubs/paths.ts"),
       "$app/server": local("tests/stubs/server.ts"),
+      "$app/state": local("tests/stubs/state.ts"),
     },
   },
   test: {

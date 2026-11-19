@@ -1,7 +1,10 @@
 import typescriptParser from "@typescript-eslint/parser";
 import { Linter, RuleTester } from "eslint";
 import svelteParser from "svelte-eslint-parser";
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import islands from "#lib/eslint.js";
 
 RuleTester.describe = describe;
@@ -249,6 +252,50 @@ describe("in a Svelte component", () => {
         `<script lang="ts">import { Island } from "svelte-islands"; let { data } = $props(); type Rows = NonNullable<typeof data.rows.loaded>;</script>`,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("no-navigation-on-shell-page", () => {
+  const made: Array<string> = [];
+
+  afterEach(() => {
+    for (const dir of made.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function lint(code: string, csr: boolean) {
+    const root = mkdtempSync(path.join(tmpdir(), "islands-eslint-"));
+    made.push(root);
+    const dir = path.join(root, "src/routes/shop");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, "+page.server.ts"),
+      `export const csr = ${String(csr)};\n`,
+    );
+    writeFileSync(path.join(dir, "+page.svelte"), code);
+    return new Linter({ configType: "flat", cwd: root })
+      .verify(
+        code,
+        [
+          islands.configs.recommended,
+          { files: ["**/*.svelte"], languageOptions: { parser: svelteParser } },
+        ],
+        { filename: path.join(dir, "+page.svelte") },
+      )
+      .map((message) => message.message);
+  }
+
+  const PAGE = `<script>import { goto } from "$app/navigation"; import { enhance } from "$app/forms"; void goto; void enhance;</script>`;
+
+  it("flags SvelteKit's client modules on a page with csr = false", () => {
+    const messages = lint(PAGE, false);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain("$app/navigation does nothing here");
+  });
+
+  it("leaves pages that run SvelteKit's client alone", () => {
+    expect(lint(PAGE, true)).toStrictEqual([]);
   });
 });
 

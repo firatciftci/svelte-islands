@@ -684,3 +684,117 @@ describe('inferring hydrate="never"', () => {
     expect(extracted?.code).not.toContain("why=");
   });
 });
+
+describe("the page script on a shell page", () => {
+  const SCRIPT = `  import { page } from "$app/state";
+  import Table from "./table.svelte";
+
+  let { data } = $props();
+  let count = $state(0);
+  const label = $derived(page.url.pathname);
+
+  function bump() {
+    count += 1;
+  }`;
+  const MARKUP = `<Table rows={data.rows} />
+<Island part={data.rows}>
+  {#snippet children(rows)}
+    <button onclick={() => { bump(); count += rows.length; }}>{label} {count}</button>
+  {/snippet}
+</Island>`;
+
+  function shell(code: string, target: "client" | "server" = "client") {
+    const extracted = extract(
+      code,
+      FILE,
+      "src/routes/+page.svelte",
+      target,
+      false,
+      true,
+    );
+    if (extracted == null) {
+      throw new Error("expected islands");
+    }
+    return extracted;
+  }
+
+  it("runs in its own module with no markup, and exposes what islands read", () => {
+    const { script, scriptSkipped } = shell(page(SCRIPT, MARKUP));
+    expect(scriptSkipped).toBeNull();
+    if (script == null) {
+      throw new Error("expected a script module");
+    }
+    compile(script.source, { filename: script.file, generate: "client" });
+    expect(script.file).toMatch(/__script-[\w-]{10}-\+page\.svelte$/u);
+    expect(script.source).not.toContain("<Island");
+    expect(script.source).not.toContain("./table.svelte");
+    expect(script.source).not.toContain('from "svelte-islands"');
+    expect(script.source).toContain('import { page } from "svelte-islands/shell";');
+    expect(script.source).toContain('Symbol.for("svelte-islands:expose")');
+    expect(script.source).toContain("get count() { return count; }");
+    expect(script.source).toContain("set count(value) { count = value; }");
+    expect(script.source).toContain("get label() { return label; }");
+    expect(script.source).not.toContain("set label(");
+    expect(script.source).toContain("get bump() { return bump; }");
+  });
+
+  it("tells the server which values the script serves", () => {
+    const { code, script } = shell(page(SCRIPT, MARKUP), "server");
+    expect(script).toMatchObject({ file: "", source: "" });
+    expect(code).toContain(`script: ${JSON.stringify(script?.id)}`);
+    expect(code).toMatch(/live: \["(?:bump|count|label)",/u);
+  });
+
+  it("names the same script on the server and in the browser", () => {
+    expect(shell(page(SCRIPT, MARKUP), "server").script?.id).toBe(
+      shell(page(SCRIPT, MARKUP)).script?.id,
+    );
+  });
+
+  for (const [why, script, markup] of [
+    [
+      "bind:this",
+      `${SCRIPT}\n  let element = $state<HTMLElement>();`,
+      `${MARKUP}\n<div bind:this={element}></div>`,
+    ],
+    [
+      "$app/navigation",
+      `${SCRIPT}\n  import { goto } from "$app/navigation";\n  void goto;`,
+      MARKUP,
+    ],
+    [
+      "/server",
+      `${SCRIPT}\n  import { secret } from "$lib/server/keys";\n  void secret;`,
+      MARKUP,
+    ],
+    ["await outside a function", `${SCRIPT}\n  await Promise.resolve();`, MARKUP],
+  ] as const) {
+    it(`falls back to copies of the page's values when the script uses ${why}`, () => {
+      const extracted = shell(page(script, markup));
+      expect(extracted.script).toBeNull();
+      expect(extracted.scriptSkipped).toContain(why);
+      expect(shell(page(script, markup), "server").code).toContain(
+        "script: null",
+      );
+    });
+  }
+
+  it("falls back when the page sets islandsScript = false", () => {
+    const code = `<script module>\n  export const islandsScript = false;\n</script>\n\n${page(SCRIPT, MARKUP)}`;
+    expect(shell(code).scriptSkipped).toBe("it sets islandsScript = false");
+  });
+
+  it("stays out of pages that aren't shell pages, and islands that read nothing", () => {
+    const extracted = client(page(SCRIPT, MARKUP));
+    expect(extracted.script).toBeNull();
+    expect(extracted.scriptSkipped).toBeNull();
+    const quiet = shell(
+      page(
+        "  let { data } = $props();",
+        `<Island part={data.rows}>\n  {#snippet children(rows)}\n    <p>{rows.length}</p>\n  {/snippet}\n</Island>`,
+      ),
+    );
+    expect(quiet.script).toBeNull();
+    expect(quiet.scriptSkipped).toBeNull();
+  });
+});

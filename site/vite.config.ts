@@ -26,7 +26,7 @@ export default defineConfig({
       },
       serviceWorker: { register: false },
     }),
-    process.env.SITE_PLUGIN !== "0" && islands(),
+    islands(),
   ],
   resolve: {
     alias: {

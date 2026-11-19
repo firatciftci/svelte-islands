@@ -12,9 +12,8 @@ const KIT = path.resolve("fixtures/size-kit");
 const LIMITS = {
   "<Island> alone": 11.2,
   "every client export": 12.8,
-  "Kit marginal, one island": 10.6,
-  "transport per page": 1.4,
-  "plugin on plain pages": 0.6,
+  "Kit marginal, one island": 10.8,
+  "setup per page": 2,
 };
 
 type Size = keyof typeof LIMITS;
@@ -164,32 +163,13 @@ report(
   `, ${(all.lazy / 1024).toFixed(2)} KiB on demand`,
 );
 
-const island = await kit({
-  SIZE_ISLAND: "1",
-  SIZE_TRANSPORT: "1",
-  SIZE_PLUGIN: "0",
-});
+const island = await kit({ SIZE_ISLAND: "1", SIZE_PLUGIN: "1" });
 const islandRows = island("/rows");
-const islandHome = island("/");
-const plain = await kit({
-  SIZE_ISLAND: "0",
-  SIZE_TRANSPORT: "1",
-  SIZE_PLUGIN: "0",
-});
+const plain = await kit({ SIZE_ISLAND: "0", SIZE_PLUGIN: "1" });
 report("Kit marginal, one island", islandRows - plain("/rows"));
 const plainHome = plain("/");
-const bare = await kit({
-  SIZE_ISLAND: "0",
-  SIZE_TRANSPORT: "0",
-  SIZE_PLUGIN: "0",
-});
-report("transport per page", plainHome - bare("/"));
-const split = await kit({
-  SIZE_ISLAND: "1",
-  SIZE_TRANSPORT: "1",
-  SIZE_PLUGIN: "1",
-});
-report("plugin on plain pages", split("/") - islandHome);
+const bare = await kit({ SIZE_ISLAND: "0", SIZE_PLUGIN: "0" });
+report("setup per page", plainHome - bare("/"));
 
 let whole = 0;
 for (const length of alone.modules.values()) {

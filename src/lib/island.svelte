@@ -15,6 +15,7 @@
   import type { Snippet } from "svelte";
   import { dev } from "$app/env";
   import { refreshAll } from "$app/navigation";
+  import { page as kitPage } from "$app/state";
   import { flushSync, getAllContexts, onMount, untrack } from "svelte";
   import type { Adopted, Part, Render, Strategy } from "./part.js";
   import type { Body, Chunk, Control, Wake } from "./wake.js";
@@ -151,6 +152,14 @@
       media: media ?? null,
       prefetch,
       scope: scope ?? null,
+      page: () => ({
+        data: kitPage.data,
+        form: kitPage.form,
+        params: kitPage.params,
+        url: kitPage.url.href,
+        status: kitPage.status,
+        route: kitPage.route.id,
+      }),
     });
   });
 

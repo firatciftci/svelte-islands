@@ -12,6 +12,11 @@ export const CODES = [
   "islands_missing_code",
   "islands_missing_children",
   "islands_part_failed",
+  "islands_kit_changed",
+  "islands_handle_twice",
+  "islands_no_plugin",
+  "islands_shell_script",
+  "islands_fresh_key",
 ] as const;
 
 export const ERRORS =

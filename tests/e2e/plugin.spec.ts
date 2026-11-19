@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { hydrated, watchErrors } from "./helpers.ts";
 
-const isSplit = process.env.FIXTURE_PLUGIN !== "0";
 
 function seeded(path: string) {
   return `${path}?seed=${crypto.randomUUID()}`;
@@ -42,7 +41,6 @@ test.describe("captured page values", () => {
   test("each island's code waits for the island when nothing prefetches it", async ({
     page,
   }) => {
-    test.skip(!isSplit, "needs the Vite plugin");
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "connection", {
         value: { saveData: true },

@@ -25,6 +25,20 @@ const PAGE = `<script>
 </Island>
 `;
 
+const GENERATED_SERVER = `export async function get_hooks() {
+	let handle;
+	let transport;
+	return {
+		handle,
+		handleFetch,
+		handleError,
+		init,
+		reroute,
+		transport
+	};
+}
+`;
+
 const made: Array<string> = [];
 
 afterEach(() => {
@@ -274,6 +288,106 @@ describe("the Vite plugin", () => {
     });
     await call(shellBuild, "buildApp", {}, builder);
     expect(build).not.toHaveBeenCalled();
+  });
+
+  it("installs the handle and the transport into Kit's generated modules", () => {
+    const hooks = named(islands(), "svelte-islands:hooks");
+    const server = call(
+      hooks,
+      "transform",
+      {},
+      GENERATED_SERVER,
+      "/app/.svelte-kit/generated/build/server.js",
+    );
+    expect(server).toContain(
+      'import * as __islands from "virtual:svelte-islands/server";',
+    );
+    expect(server).toContain("handle: __islands.handle(handle),");
+    expect(server).toContain("transport: __islands.transport(transport)\n\t};");
+    for (const [code, inner] of [
+      [`export const hooks = {\n\ttransport: universal_hooks.transport || {}\n};`, "universal_hooks.transport || {}"],
+      [`export const hooks = {\n\ttransport: {}\n};`, "{}"],
+    ] as const) {
+      const client = call(
+        hooks,
+        "transform",
+        {},
+        code,
+        "/app/.svelte-kit/generated/build/client-optimized/app.js",
+      );
+      expect(client).toContain(`transport: __islands.transport(${inner})`);
+      expect(client).toContain(
+        'import * as __islands from "virtual:svelte-islands/client";',
+      );
+    }
+  });
+
+  it("fails the build when Kit's generated modules change shape", () => {
+    const hooks = named(islands(), "svelte-islands:hooks");
+    expect(() =>
+      call(
+        hooks,
+        "transform",
+        {},
+        "export async function get_hooks() { return {}; }",
+        "/app/.svelte-kit/generated/dev/server.js",
+      ),
+    ).toThrow(/^islands_kit_changed\n.*SvelteKit \d/u);
+  });
+
+  it("leaves Kit's hooks alone with hooks: false, and adds the stylesheet either way", () => {
+    for (const hooksOn of [true, false]) {
+      const plugins = islands({ hooks: hooksOn });
+      const main = named(plugins, "svelte-islands");
+      call(main, "configResolved", {}, { root: "/app", command: "build", plugins });
+      const hooks = named(plugins, "svelte-islands:hooks");
+      const server = call(
+        hooks,
+        "transform",
+        {},
+        GENERATED_SERVER,
+        "/app/.svelte-kit/generated/build/server.js",
+      );
+      expect(server == null).toBe(!hooksOn);
+      for (const layout of [
+        "/app/src/routes/+layout.svelte",
+        "/app/node_modules/@sveltejs/kit/src/runtime/components/layout.svelte",
+      ]) {
+        expect(call(hooks, "transform", {}, "export default 1;", layout)).toBe(
+          'import "virtual:svelte-islands/styles.css";\nexport default 1;',
+        );
+      }
+      expect(
+        call(hooks, "transform", {}, "", "/app/src/routes/a/+layout.svelte"),
+      ).toBeNull();
+    }
+  });
+
+  it("builds the handle from the plugin's options, the base path, and src/islands.server", async () => {
+    const root = scratch();
+    mkdirSync(path.join(root, "src"), { recursive: true });
+    writeFileSync(path.join(root, "src/islands.server.ts"), "export const store = null;\n");
+    const plugins = islands({ speculation: "prerender", inline: 100 });
+    const main = named(plugins, "svelte-islands");
+    const kit = {
+      name: "vite-plugin-sveltekit-setup",
+      api: { options: { paths: { base: "/docs" }, files: { src: path.join(root, "src") } } },
+    };
+    call(main, "configResolved", {}, { root, command: "build", plugins: [kit, ...plugins] });
+    const server = String(
+      await call(main, "load", { environment: environment("server") }, "\0svelte-islands:server"),
+    );
+    expect(server).toContain(`import * as app from ${JSON.stringify(path.join(root, "src/islands.server.ts"))};`);
+    expect(server).toContain('"speculation":"prerender"');
+    expect(
+      server.split("\n").find((line) => line.includes("islandsHandle({")),
+    ).not.toContain('"inline"');
+    expect(server).toContain('{"inline":100,"prefix":"/docs/_parts/"}');
+    const client = String(
+      await call(main, "load", { environment: environment("client") }, "\0svelte-islands:client"),
+    );
+    expect(client).toContain('{"inline":100,"prefix":"/docs/_parts/"}');
+    expect(client).not.toContain("speculation");
   });
 
   it("answers an island it has no code for with a coded error", async () => {

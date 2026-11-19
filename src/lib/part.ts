@@ -122,6 +122,16 @@ export type Shell = {
   prefetch: boolean;
   scope: object | null;
   context: Map<unknown, unknown>;
+  page: (() => PageState) | null;
+};
+
+export type PageState = {
+  data: Record<string, unknown>;
+  form: unknown;
+  params: Record<string, string>;
+  url: string;
+  status: number;
+  route: string | null;
 };
 
 export type Fresh<T = unknown> = {
@@ -143,6 +153,7 @@ export type Island = Omit<Shell, "state" | "file" | "needs" | "module"> & {
 export type Adopted = Pick<Shell, "state" | "file" | "needs"> & {
   isBusy: boolean;
   html: string;
+  token?: string | null;
 };
 
 export type Scope = {
@@ -319,13 +330,15 @@ function index(codecs: Transport) {
 index({});
 
 /**
- * The transport hook that carries parts through SvelteKit's page data. Export
- * its result as `transport` from `src/hooks.ts`.
+ * The transport hook that carries parts through SvelteKit's page data. The Vite
+ * plugin installs it for you, alongside your own `transport`; call it yourself
+ * only with `islands({ hooks: false })`, and export its result as `transport`
+ * from `src/hooks.ts`.
  *
  * @param options Settings shared by the server and the browser.
  * @returns The value to export as `transport`.
  */
-export function islands({
+export function islandsTransport({
   codecs = {},
   inline = settings.inline,
   prefix = settings.prefix,

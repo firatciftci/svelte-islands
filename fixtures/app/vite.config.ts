@@ -10,7 +10,6 @@ const isStatic = process.env.FIXTURE_ADAPTER === "static";
 const isWorker = process.env.FIXTURE_ADAPTER === "cloudflare";
 const isShared = process.env.FIXTURE_STORE === "r2";
 const isAsync = process.env.FIXTURE_ASYNC === "1";
-const isSplit = process.env.FIXTURE_PLUGIN !== "0";
 
 function library(file: string) {
   return fileURLToPath(new URL(`../../src/lib/${file}`, import.meta.url));
@@ -35,7 +34,7 @@ export default defineConfig({
       compilerOptions: { experimental: { async: isAsync } },
       serviceWorker: { register: false },
     }),
-    isSplit && islands(),
+    islands({ speculation: "prerender", viewTransitions: true }),
   ],
   resolve: {
     alias: {
