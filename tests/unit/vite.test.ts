@@ -197,10 +197,22 @@ describe("the Vite plugin", () => {
       {
         "_app/islands.js": { type: "chunk", imports: ["_app/shared.js"] },
         "_app/shared.js": { type: "chunk", imports: [] },
+        "_app/page.js": {
+          type: "chunk",
+          fileName: "_app/page.js",
+          facadeModuleId: "\0svelte-islands:script:s1",
+          imports: ["_app/shared.js", "_app/helper.js"],
+        },
+        "_app/helper.js": { type: "chunk", imports: [] },
       },
     );
     expect(readFileSync(server, "utf8")).toBe(
-      `const BOOT = ${JSON.stringify(JSON.stringify(["_app/islands.js", "_app/shared.js"]))};\n`,
+      `const BOOT = ${JSON.stringify(
+        JSON.stringify({
+          files: ["_app/islands.js", "_app/shared.js"],
+          scripts: { s1: ["_app/page.js", "_app/helper.js"] },
+        }),
+      )};\n`,
     );
   });
 

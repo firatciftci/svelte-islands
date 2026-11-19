@@ -24,6 +24,7 @@ vite.config.ts.timestamp-*
 
 # Package
 /dist
+/packages/sv/dist
 /fixtures/app/.svelte-kit
 /fixtures/app/build
 /fixtures/app/build-static

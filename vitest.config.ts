@@ -18,7 +18,10 @@ export default defineConfig({
       name: "boot",
       transform(code) {
         const files = JSON.stringify(
-          JSON.stringify(["_app/islands.js", "_app/shared.js"]),
+          JSON.stringify({
+            files: ["_app/islands.js", "_app/shared.js"],
+            scripts: { "page-script": ["_app/page-script.js"] },
+          }),
         );
         return code.replaceAll('"__svelte_islands_boot__"', () => files);
       },

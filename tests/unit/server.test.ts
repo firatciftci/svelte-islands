@@ -1002,6 +1002,54 @@ describe("pages without SvelteKit's client", () => {
     ]);
   });
 
+  it("preload the page script's own chunks, and give the boot script the page's nonce", async () => {
+    const handler = server.islandsHandle();
+    const html = await page(
+      handler,
+      '<head><script nonce="abc">kit()</script></head><body></body>',
+      () => {
+        part.scope()?.adopt({
+          part: server.part("scripted", { rows: "x".repeat(8000) }),
+          key: "scripted",
+          render: "server",
+          as: "div",
+          body: raw("<p>scripted</p>"),
+          className: null,
+          why: null,
+          module: "abc123",
+          hydrate: null,
+          reveal: "visible",
+          margin: null,
+          media: null,
+          prefetch: true,
+          scope: {
+            [Symbol.for("svelte-islands:scope")]: {
+              instance: {},
+              own: [],
+              script: "page-script",
+              live: [],
+            },
+          },
+          context: new Map(),
+          page: () => ({
+            data: {},
+            form: null,
+            params: {},
+            url: `${ORIGIN}/page`,
+            status: 200,
+            route: "/page",
+          }),
+        });
+      },
+    );
+    expect(html).toContain(
+      '<link rel="modulepreload" href="/_app/page-script.js" data-island-script>',
+    );
+    expect(html).toContain(
+      '<script type="module" src="/_app/islands.js" nonce="abc"></script>',
+    );
+  });
+
   it("escape the island data so it can't close its script", async () => {
     const handler = server.islandsHandle();
     const html = await page(handler, "<head></head><body></body>", () => {

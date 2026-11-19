@@ -26,12 +26,16 @@
     "access": "public"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "scripts": {
     "build": "tsdown src/index.ts --format esm --dts false"
   },
   "peerDependencies": {
     "sv": "^1.5.0"
+  },
+  "dependencies": {
+    "@sveltejs/sv-utils": "^1.1.2"
   }
 }

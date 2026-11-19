@@ -49,12 +49,12 @@ function isRunnable(environment: Environment): environment is DevEnvironment {
   return "transformRequest" in environment;
 }
 
-function bootFiles(files: ReadonlyArray<string>) {
-  return JSON.stringify(JSON.stringify(files));
-}
-
-function withBoot(code: string, files: ReadonlyArray<string>) {
-  const replacement = bootFiles(files);
+function withBoot(
+  code: string,
+  files: ReadonlyArray<string>,
+  scripts: Record<string, ReadonlyArray<string>> = {},
+) {
+  const replacement = JSON.stringify(JSON.stringify({ files, scripts }));
   return code.replaceAll(`"${SENTINEL}"`, () => replacement);
 }
 
@@ -636,8 +636,21 @@ export function islands({
           return;
         }
         const files = staticImports(bundle, this.getFileName(boot));
+        const scripts: Record<string, Array<string>> = {};
+        for (const chunk of Object.values(bundle)) {
+          const facade = chunk.type === "chunk" ? chunk.facadeModuleId : null;
+          if (facade?.startsWith(SCRIPT_ID) === true) {
+            scripts[facade.slice(SCRIPT_ID.length)] = staticImports(
+              bundle,
+              chunk.fileName,
+            ).filter((file) => !files.includes(file));
+          }
+        }
         for (const file of patched) {
-          writeFileSync(file, withBoot(readFileSync(file, "utf8"), files));
+          writeFileSync(
+            file,
+            withBoot(readFileSync(file, "utf8"), files, scripts),
+          );
         }
       },
     },

@@ -1162,8 +1162,16 @@ function urlOf(file: string) {
   return asset(file as Parameters<typeof asset>[0]);
 }
 
-function bootFiles(): Array<string> | null {
-  return BOOT.startsWith("[") ? (JSON.parse(BOOT) as Array<string>) : null;
+function bootOf(): {
+  files: Array<string>;
+  scripts: Record<string, Array<string>>;
+} | null {
+  return BOOT.startsWith("{")
+    ? (JSON.parse(BOOT) as {
+        files: Array<string>;
+        scripts: Record<string, Array<string>>;
+      })
+    : null;
 }
 
 function rulesFor(mode: "prefetch" | "prerender", nonce: string | null) {
@@ -1330,9 +1338,10 @@ function scriptOf(shells: ReadonlyArray<Shell>, checked: Map<unknown, boolean>) 
   return null;
 }
 
-function shellOf(shells: ReadonlyArray<Shell>) {
-  const files = bootFiles();
-  if (files == null || files.length === 0 || shells.length === 0) {
+function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
+  const boot = bootOf();
+  const files = boot?.files ?? [];
+  if (files.length === 0 || shells.length === 0) {
     return null;
   }
   const checked = new Map<unknown, boolean>();
@@ -1408,11 +1417,18 @@ function shellOf(shells: ReadonlyArray<Shell>) {
     "<",
     String.raw`\u003c`,
   );
+  const own = script == null ? [] : (boot?.scripts[script.id] ?? []);
   return {
-    head: files.map(
-      (file) => `<link rel="modulepreload" href="${urlOf(file)}">`,
-    ),
-    body: `<script type="application/json" id="svelte-islands">${data}</script><script type="module" src="${urlOf(entry)}"></script>`,
+    head: [
+      ...files.map(
+        (file) => `<link rel="modulepreload" href="${urlOf(file)}">`,
+      ),
+      ...own.map(
+        (file) =>
+          `<link rel="modulepreload" href="${urlOf(file)}" data-island-script>`,
+      ),
+    ],
+    body: `<script type="application/json" id="svelte-islands">${data}</script><script type="module" src="${urlOf(entry)}"${attribute("nonce", nonce)}></script>`,
   };
 }
 
@@ -1464,8 +1480,8 @@ function injected(
   isShell: boolean,
   found: ReturnType<typeof requests.get>,
 ) {
-  const shell = isShell && found != null ? shellOf(found.shells) : null;
   const nonce = found?.nonce ?? null;
+  const shell = isShell && found != null ? shellOf(found.shells, nonce) : null;
   const head = [
     ...(config.viewTransitions ? [VIEW_TRANSITIONS] : []),
     ...(isShell && config.speculation !== false

@@ -106,14 +106,20 @@ describe("inspect", () => {
       },
       true,
     );
-    const html = `<head><script type="speculationrules">{"prerender":[]}</script></head><body><div data-island="dddddddddddddddddddddd" data-island-module="m1" data-island-state="static" data-island-why="it reads count, which can change"></div><div data-island="eeeeeeeeeeeeeeeeeeeeee" data-island-module="m2" data-island-state="static" data-island-why="inferred"></div><script type="application/json" id="svelte-islands">${data}</script></body>`;
+    const html = `<head><script type="speculationrules">{"prerender":[]}</script><link rel="modulepreload" href="/_app/page.js" data-island-script></head><body><div data-island="ffffffffffffffffffffff" data-island-state="deferred" data-island-file="~stream-1" aria-busy="true"></div><div data-island="dddddddddddddddddddddd" data-island-module="m1" data-island-state="static" data-island-why="it reads count, which can change"></div><div data-island="eeeeeeeeeeeeeeeeeeeeee" data-island-module="m2" data-island-state="static" data-island-why="inferred"></div><script type="application/json" id="svelte-islands">${data}</script></body>`;
     const found = await inspect(
       "https://site.test/",
       "/_parts/",
-      site({ "/": html }),
+      site({ "/": html, "/_app/page.js": "p".repeat(3000) }),
     );
     expect(found.client).toBe("islands");
     expect(found.speculation).toBe("prerender");
+    expect(found.script?.raw).toBe(3000);
+    expect(summary(found)).toContain(
+      "the page's script runs in the browser: 2.9 KiB,",
+    );
+    expect(summary(found)).toContain("streamed HTML");
+    expect(found.islands.shift()?.file).toBe("~stream-1");
     expect(found.islands[0]).toMatchObject({
       name: "profile",
       module: "m1",

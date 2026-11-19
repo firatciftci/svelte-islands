@@ -17,9 +17,10 @@ const config: KnipConfig = {
     "changelogithub.config.ts",
     "fixtures/app/async/**",
     "fixtures/app/workers/**",
+    "tests/unit/async/**",
   ],
   ignoreDependencies: [/^@fontsource-variable\//u],
-  ignoreUnresolved: ["#waiting"],
+  ignoreUnresolved: ["#slow-card", "#waiting"],
   ignoreIssues: { ".github/**/*.yml": ["binaries"] },
   treatConfigHintsAsErrors: true,
 };

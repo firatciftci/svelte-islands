@@ -9,7 +9,8 @@ const USAGE = `Usage: svelte-islands inspect <url> [--json] [--prefix <path>]
 
 Fetches the page at <url> and lists its islands: where each one's HTML
 comes from, the size of its part, whether its code has its own chunk,
-and, on a page with csr = false, what the island boot sends it.
+and, on a page with csr = false, what the island boot sends it and the
+size of the page's own script.
 
 Options:
   --json             Prints one JSON object instead of text
@@ -25,7 +26,9 @@ const ATTRIBUTE = /([\w-]+)="([^"]*)"/gu;
 const PAYLOAD =
   /<script type="application\/json" id="svelte-islands">(.*?)<\/script>/su;
 const NATIVE = /__sveltekit_\w+\s*=\s*\{/u;
-const RULES = /<script type="speculationrules">(.*?)<\/script>/su;
+const RULES = /<script type="speculationrules"[^>]*>(.*?)<\/script>/su;
+const SCRIPT_LINK =
+  /<link rel="modulepreload" href="([^"]+)" data-island-script>/gu;
 const ENTITIES: Record<string, string> = {
   "&quot;": '"',
   "&#34;": '"',
@@ -47,6 +50,7 @@ export type Inspected = {
   html: { raw: number; gzip: number; inline: number };
   client: "sveltekit" | "islands" | "none";
   speculation: "prefetch" | "prerender" | null;
+  script: { raw: number; gzip: number } | null;
   islands: Array<{
     hash: string;
     name: string | null;
@@ -128,7 +132,7 @@ function needsOf(text: string | undefined) {
   }
 }
 
-async function partSize(url: string, fetcher: Fetcher) {
+async function sizeAt(url: string, fetcher: Fetcher) {
   try {
     const response = await fetcher(url, {
       headers: { "accept-encoding": "identity" },
@@ -141,6 +145,24 @@ async function partSize(url: string, fetcher: Fetcher) {
   } catch {
     return null;
   }
+}
+
+async function scriptSize(html: string, origin: string, fetcher: Fetcher) {
+  const files = html
+    .matchAll(SCRIPT_LINK)
+    .map(([, href = ""]) => new URL(decoded(href), origin).href)
+    .toArray();
+  if (files.length === 0) {
+    return null;
+  }
+  const total = { raw: 0, gzip: 0 };
+  for (const size of await Promise.all(
+    files.map(async (file) => sizeAt(file, fetcher)),
+  )) {
+    total.raw += size?.raw ?? 0;
+    total.gzip += size?.gzip ?? 0;
+  }
+  return total;
 }
 
 type Island = Inspected["islands"][number];
@@ -205,7 +227,7 @@ export async function inspect(
   const sizeOf = async (hash: string) => {
     let size = sizes.get(hash);
     if (size == null) {
-      size = partSize(new URL(`${prefix}${hash}.json`, origin).href, fetcher);
+      size = sizeAt(new URL(`${prefix}${hash}.json`, origin).href, fetcher);
       sizes.set(hash, size);
     }
     return size;
@@ -223,6 +245,7 @@ export async function inspect(
         ? "islands"
         : "none",
     speculation: speculationOf(html),
+    script: await scriptSize(html, origin, fetcher),
     islands: await Promise.all(
       islands.map(async (island) => ({
         ...island,
@@ -256,7 +279,9 @@ function cellsOf(island: Island, client: Inspected["client"]) {
     island.name ?? island.hash,
     island.state == null
       ? "rendered with the page"
-      : (STATES[island.state] ?? island.state),
+      : island.file?.startsWith("~") === true
+        ? "streamed HTML"
+        : (STATES[island.state] ?? island.state),
     island.part == null
       ? "part in the page"
       : `part ${kib(island.part.raw)} (${kib(island.part.gzip)} gzipped)`,
@@ -289,6 +314,11 @@ export function describe(found: Inspected) {
     found.url,
     `  html ${kib(found.html.raw)}, ${kib(found.html.gzip)} gzipped, ${kib(found.html.inline)} of inline scripts`,
     `  ${CLIENTS[found.client]}${found.speculation == null ? "" : `, speculation rules ${found.speculation} on hover`}`,
+    ...(found.script == null
+      ? []
+      : [
+          `  the page's script runs in the browser: ${kib(found.script.raw)}, ${kib(found.script.gzip)} gzipped`,
+        ]),
     `  ${found.islands.length === 1 ? "1 island" : `${found.islands.length} islands`}`,
   ];
   for (const island of found.islands) {
