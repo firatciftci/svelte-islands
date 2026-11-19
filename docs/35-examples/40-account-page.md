@@ -119,20 +119,18 @@ In development, the library also warns at runtime when a public part is made dur
 
 ```
 islands_part_after_cookies
-part("store.catalog") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to handle().
+part("store.catalog") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to islands() in vite.config.ts.
 https://firatciftci.github.io/svelte-islands/docs/appendix/errors#islands_part_after_cookies
 ```
 
-The account page triggers it, because the check works per request and cannot tell that `store.catalog` is the same for everyone. Once you have confirmed that every public part made on your cookie-reading pages is shared, you can turn the warning off and rely on the ESLint rule from then on:
+The account page triggers it, because the check runs per request and has no way to know that `store.catalog` is the same for everyone. Once you have confirmed that every public part made on your cookie-reading pages is shared, you can turn the warning off and rely on the ESLint rule from then on:
 
 ```ts
-/// file: src/hooks.server.ts
-import { handle as islands } from "svelte-islands/server";
-
-export const handle = islands({ warnOnCookies: false });
+/// file: vite.config.ts
+islands({ warnOnCookies: false });
 ```
 
-The warning only sees cookie reads that happen after the library's handle runs, which is one more reason to put it early in your `sequence`.
+The library's handle runs before your own handles, so the warning also covers the cookie reads that happen in them.
 
 ## Loyalty points
 

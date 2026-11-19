@@ -19,7 +19,7 @@ If you build with SvelteKit, the third bet is usually the right one, for three r
 | Navigation                   | SvelteKit's                                | ogygia's router                            | full page loads           |
 | What crosses into an island  | snippets, context, and live page state     | serialized props                           | serialized props          |
 | Where an island's data lives | its own cacheable URL                      | the island's props                         | the island's props        |
-| Getting started              | one command, or two hooks and a stylesheet | a Vite plugin, a handle, and `csr = false` | a new app                 |
+| Getting started              | one line in vite.config.ts                 | a Vite plugin, a handle, and `csr = false` | a new app                 |
 | Runs on                      | any SvelteKit adapter                      | SvelteKit                                  | Bun only                  |
 
 ## The same island in each
@@ -107,7 +107,7 @@ That means you decide where each boundary goes before you build, and ogygia call
 
 ## Your app stays a SvelteKit app
 
-Setting up svelte-islands takes a transport hook, a server handle, and a stylesheet, or one `init` command that adds them. The Vite plugin is optional, and nothing else about your app changes: routing, `load`, form actions, client-side navigation, prerendering, and your adapter all work as before. You can wrap one region on one page, measure it, and stop there.
+Setting up svelte-islands takes one line in your Vite config: add `islands()` from `svelte-islands/vite` next to `sveltekit()`. The plugin installs the server handle and the transport, and it adds the stylesheet, so your hooks and layouts don't change. Nothing else about your app changes either: routing, `load`, form actions, client-side navigation, prerendering, and your adapter all work as before. You can wrap one region on one page, measure it, and stop there.
 
 ogygia sits on SvelteKit too. Its model is a route that sets `csr = false`, and on those routes SvelteKit's client doesn't load. The page's own script never runs in the browser, so a top-level `onMount` or effect does nothing, anything interactive has to live in an island, and navigation goes through ogygia's router.
 

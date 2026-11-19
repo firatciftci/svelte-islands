@@ -5,20 +5,17 @@ description: Run svelte-islands in serverless Node functions on Vercel, Netlify,
 
 Node functions on platforms such as Vercel, Netlify, and AWS Lambda run the same code as `adapter-node`, though CI does not test them directly.
 
-Their instances stop often and do not share memory, so you should pass a shared [store](20-stores.md):
+Their instances stop often and do not share memory, so you should export a shared [store](20-stores.md) from `src/islands.server.ts`:
 
 ```ts
-/// file: src/hooks.server.ts
+/// file: src/islands.server.ts
 import { REDIS_URL } from "$app/env/private";
 import { Redis } from "ioredis";
-import { handle as islands } from "svelte-islands/server";
 import { redisStore } from "svelte-islands/stores";
 
 const client = new Redis(REDIS_URL);
 
-export const handle = islands({
-  store: redisStore(client, { ttl: 60 * 60 * 24 * 30 }),
-});
+export const store = redisStore(client, { ttl: 60 * 60 * 24 * 30 });
 ```
 
 Redis, R2, and S3 all suit this. `fileStore` does not, unless your instances share a persistent disk.

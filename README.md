@@ -18,11 +18,13 @@ svelte-islands takes that copy out of the page. Each value is stored under a has
 
 ## Beyond the data
 
-The data is where most of the weight is, but 1.0 also limits the other costs of an island:
+The data is where most of the weight is, but 2.0 also limits the other costs of an island:
 
-- with the optional [Vite plugin](docs/20-core-concepts/70-vite-plugin.md), each island's code moves into its own chunk, which loads together with its data
-- a page with `export const csr = false` still gets working islands, and only they boot, with no SvelteKit client at all ([shell pages](docs/20-core-concepts/80-shell-pages.md))
-- `render="fresh"` fills in what's different for each visitor (a name, a basket) on a page you cache for everyone, with one private request ([fresh islands](docs/20-core-concepts/90-fresh-islands.md))
+- the Vite plugin, which the setup step adds, gives each island its own chunk of code, so the code loads with the island's data
+- `render="streamed"` lets a slow value arrive after the rest of the page, with a skeleton until it does ([streamed islands](docs/20-core-concepts/20-islands.md#streamed))
+- `render="fresh"` fills in what's different for each visitor (a name, a basket) on a page you cache for everyone, with one small request that renders only that island ([fresh islands](docs/20-core-concepts/90-fresh-islands.md))
+- components that can never change render as plain HTML, so the browser adopts their markup without hydrating it, and their code stays out of the first load ([static components](docs/20-core-concepts/95-static-components.md))
+- a page with `export const csr = false` still gets working islands, and its script runs once in the browser, so the islands share live state ([shell pages](docs/20-core-concepts/80-shell-pages.md))
 
 ## When it won't help
 
@@ -32,14 +34,24 @@ Islands also make the work happen later, and often never. They do not make it sm
 
 ## Getting started
 
-You'll need SvelteKit 3 and Svelte 5.57 or later. Install the package, then run `init`, which makes the edits that set up a SvelteKit app:
+You'll need SvelteKit 3 and Svelte 5.57 or later. Install the package:
 
 ```sh
 npm install svelte-islands
-npx svelte-islands init
 ```
 
-`init` registers the transport, adds the server handle, imports the stylesheet, and adds the optional [Vite plugin](docs/20-core-concepts/70-vite-plugin.md), which gives each island its own chunk of code. [Setup](docs/10-getting-started/20-setup.md) shows each of those edits, in case you'd rather make them by hand.
+Then add the Vite plugin to `vite.config.ts`, next to `sveltekit()`:
+
+```ts
+/// file: vite.config.ts
+import { sveltekit } from "@sveltejs/kit/vite";
+import { islands } from "svelte-islands/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({ plugins: [sveltekit(), islands()] });
+```
+
+That's the whole setup. The plugin installs the server handle and the transport, and it adds the stylesheet, so your hooks and layouts don't change. [Setup](docs/10-getting-started/20-setup.md) covers the details, and `npx svelte-islands init` makes the same edit for you.
 
 Nothing on your pages changes until you make your first island. Wrap a heavy value in your server `load` function...
 
@@ -61,7 +73,7 @@ If you work with a coding agent, it can read the docs as [`llms.txt`](https://fi
 
 ## Status
 
-svelte-islands 1.0 is the first stable release. It was built for [electionsarchive.com](https://electionsarchive.com), where a single page can hold tens of thousands of rows, but nothing in it is specific to that site.
+svelte-islands 2.0 is the current release. If you're upgrading from 1.x, run `npx svelte-islands migrate`, which moves your hooks and settings, and then review the diff. It was built for [electionsarchive.com](https://electionsarchive.com), where a single page can hold tens of thousands of rows, but nothing in it is specific to that site.
 
 ## Credits
 

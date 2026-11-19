@@ -3,21 +3,20 @@ title: Stores
 description: Keep parts, deferred HTML, and skeletons where every server can read them. Use ready-made stores for files, Redis, R2, or S3, or write your own.
 ---
 
-A _store_ keeps parts, deferred HTML, and skeletons where every server can read them, so that a server that restarted (or never made a part) does not have to [rerun a page](10-node-servers.md#rebuilds) to get it back:
+A _store_ keeps parts, deferred HTML, and skeletons where every server can read them, so that a server that restarted (or never made a part) does not have to [rerun a page](10-node-servers.md#rebuilds) to get it back. You give the server one by exporting `store` from `src/islands.server.ts`:
 
 ```ts
-/// file: src/hooks.server.ts
+/// file: src/islands.server.ts
 import { REDIS_URL } from "$app/env/private";
 import { Redis } from "ioredis";
-import { handle as islands } from "svelte-islands/server";
 import { compressed, redisStore } from "svelte-islands/stores";
 
 const client = new Redis(REDIS_URL);
 
-export const handle = islands({
-  store: compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 })),
-});
+export const store = compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 }));
 ```
+
+The plugin reads that export, so there's nothing to add to `vite.config.ts`. `npx svelte-islands init --store redis` writes this file for you, and `--store r2` writes the Cloudflare version.
 
 You should use one if you run more than one process, or if your processes restart often. With a single long-running process you probably don't need it.
 

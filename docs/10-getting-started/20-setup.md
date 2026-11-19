@@ -1,6 +1,6 @@
 ---
 title: Setup
-description: Install svelte-islands and let init set up a SvelteKit 3 app, or make the edits by hand: a transport, a server handle, a stylesheet, and the optional Vite plugin. Then make your first island.
+description: Install svelte-islands and add its Vite plugin, which sets up the handle, the transport, and the stylesheet. Then make your first island.
 ---
 
 svelte-islands needs SvelteKit 3 and Svelte 5.57 or later. Install it with your package manager of choice:
@@ -9,58 +9,7 @@ svelte-islands needs SvelteKit 3 and Svelte 5.57 or later. Install it with your 
 npm install svelte-islands
 ```
 
-Then run `init`, which makes the edits below for you. It changes only what's missing, so it's safe to run again:
-
-```sh
-npx svelte-islands init
-```
-
-Each edit is below, for when you'd rather make them yourself or want to see what `init` did. Nothing on your pages changes until you make your first part.
-
-## Register the transport
-
-A part has to survive the trip from the server to the browser, which is what SvelteKit's [`transport` hook](https://svelte.dev/docs/kit/hooks#Universal-hooks-transport) is for:
-
-```ts
-/// file: src/hooks.ts
-import { islands } from "svelte-islands";
-
-export const transport = islands();
-```
-
-If you already have transport codecs, pass them in: `islands({ codecs })`. And if your app sets [`paths.base`](https://svelte.dev/docs/kit/configuration#paths), the URL prefix for parts has to include it: `islands({ prefix: "/docs/_parts/" })`.
-
-## Add the handle
-
-The handle serves parts, deferred HTML, and learned skeletons under `/_parts/`:
-
-```ts
-/// file: src/hooks.server.ts
-import { handle as islands } from "svelte-islands/server";
-
-export const handle = islands();
-```
-
-If you have other handles, put it early in your [`sequence`](https://svelte.dev/docs/kit/@sveltejs-kit-hooks#sequence), because a handle that answers before it would turn a request for a part into a page of HTML.
-
-## Import the styles
-
-Skeletons need a little CSS, so import it once in your root layout:
-
-```svelte
-<!--- file: src/routes/+layout.svelte --->
-<script>
-  import "svelte-islands/styles.css";
-
-  let { children } = $props();
-</script>
-
-{@render children()}
-```
-
-## Add the Vite plugin
-
-The Vite plugin is optional. It gives each island its own chunk of JavaScript, so a page downloads an island's code along with its data, and it's what makes islands work on pages with `csr = false`. Add it next to `sveltekit()`:
+Then add the plugin to your Vite config, next to `sveltekit()`:
 
 ```ts
 /// file: vite.config.ts
@@ -71,7 +20,11 @@ import { defineConfig } from "vite";
 export default defineConfig({ plugins: [sveltekit(), islands()] });
 ```
 
-[The Vite plugin](../20-core-concepts/70-vite-plugin.md) describes what it changes in your build.
+That's the whole setup. The plugin installs the server handle and the transport into SvelteKit's hooks, and it adds the stylesheet that skeletons need to your root layout. Your `src/hooks.server.ts`, `src/hooks.ts`, and `src/routes/+layout.svelte` stay as they are. If your app sets [`paths.base`](https://svelte.dev/docs/kit/configuration#paths), the plugin includes it in the URL prefix for parts.
+
+[The Vite plugin](../20-core-concepts/70-vite-plugin.md) lists what it installs and the settings you can pass to `islands()`.
+
+If you'd rather not edit the config by hand, `npx svelte-islands init` adds the plugin for you. It changes only what's missing, so it's safe to run again. With `--store redis` or `--store r2`, it also writes `src/islands.server.ts`, where the store goes. Parts are kept in memory until you set one, and [stores](../40-build-and-deploy/20-stores.md) covers the choices.
 
 ## Your first island
 

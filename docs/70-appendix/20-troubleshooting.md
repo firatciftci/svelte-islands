@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Fixes for common svelte-islands problems: islands that stay static, part requests that return 404 or 503, layout jumps, and hydration mismatches.
+description: Fixes for common svelte-islands problems: islands that stay static, part requests that return 404 or 503, layout jumps, hydration mismatches, and a missing Vite plugin.
 ---
 
 If you can, render the [overlay](../50-tooling/30-overlay.md) first. It lists every island on the page with its state, data size, and timings, and it flags failed downloads and skeletons that were off by more than 16 pixels.
@@ -9,10 +9,10 @@ If you can, render the [overlay](../50-tooling/30-overlay.md) first. It lists ev
 
 The island's data probably failed to load. Look in the console for an `islands_part_failed` warning followed by the error, and look at the request to `/_parts/<hash>.json` in the network panel:
 
-- if the response looks like binary garbage and its `content-encoding` is `br`, something compressed it twice — your proxy or CDN may be compressing a response the library had already compressed, so pass `handle({ compress: false })`
-- if the request goes to the wrong path, your app probably sets `paths.base`, and the prefix has to include it: `islands({ prefix: "/docs/_parts/" })`
-- if the response is a page of HTML, another handle answered first, so put the library's handle earlier in your `sequence`
-- if the value can't be decoded, register your own types by passing `codecs` to `islands()`
+- if the response looks like binary garbage and its `content-encoding` is `br`, something compressed it twice — your proxy or CDN may be compressing a response the library had already compressed, so set `islands({ compress: false })` in `vite.config.ts`
+- if the request goes to the wrong path, check `paths.base` in your SvelteKit config, since the plugin reads the prefix from it. If you set `hooks: false`, pass the prefix to `islandsTransport()` yourself
+- if the response is a page of HTML, the library's handle didn't answer the request, so check that `islands()` from `svelte-islands/vite` is in `vite.config.ts`. If you set `hooks: false`, put `islandsHandle()` first in your `sequence`
+- if the value can't be decoded, export your own codecs as `transport` from `src/hooks.ts`, and the plugin merges them with the library's
 
 ## The Vite plugin leaves an island in the page
 
@@ -33,9 +33,9 @@ The reasons are:
 
 The island still works, but its code stays in the page's JavaScript instead of its own chunk. On a page with `csr = false`, it stays as server HTML.
 
-## A page with csr = false throws about a page value
+## A page with csr = false throws an error about a page value
 
-On a page with `csr = false`, an island gets a copy of each page value it reads, and the copy has to survive serialization. In development, an island that reads a function, or a value that can't be serialized, throws an error like this:
+On a page with `csr = false`, the page's script runs in the browser, and its islands share its state. If the script can't run there, the islands fall back to a copy of each page value they read, and the copy has to survive serialization. In development, an island that reads a function, or a value that can't be serialized, throws an error like this:
 
 ```
 islands_shell_value
@@ -57,17 +57,21 @@ https://firatciftci.github.io/svelte-islands/docs/appendix/errors#islands_no_cod
 
 Remove the output setting that turned splitting off, so that the build uses the default.
 
+## The server logs that the plugin is missing
+
+Islands need the Vite plugin, which installs the server's handle and reads `src/islands.server.ts`. Without it, the server logs `islands_no_plugin` in development, islands hydrate with the page's bundle, and a store you exported is never used. Add `islands()` from `svelte-islands/vite` next to `sveltekit()` in `vite.config.ts`. If the server logs `islands_handle_twice` instead, a `handle` left over from 1.x is running a second time, and removing it fixes that.
+
 ## Fresh islands show the page's own values
 
 A `render="fresh"` island asks the server to render its page again for the visitor. On a prerendered page, the server can't do that, so the request fails. If you run a server, it logs:
 
 ```
 islands_fresh_failed
-The server couldn't render /products/shirt for its fresh islands, so they show the page's own values. The server can't render a prerendered page again, so render the page on the server and cache it with cache-control instead.
+The server couldn't render /products/shirt for its fresh islands, so they show the page's own values. The server can't render a prerendered page again, so give each fresh island a reader in src/islands.server.ts, or render the page on the server and cache it with cache-control.
 https://firatciftci.github.io/svelte-islands/docs/appendix/errors#islands_fresh_failed
 ```
 
-The island shows the value the page was built with, which is the fallback. That's expected on a prerendered page or a static host. To get per-visitor values, render the page on the server, and cache it with a `cache-control` header instead. [Fresh islands](../20-core-concepts/90-fresh-islands.md) explains the request.
+The island shows the value the page was built with, which is the fallback. On a static host there is no server to ask, so that's expected there. On a server, give each fresh island a [reader](../20-core-concepts/90-fresh-islands.md#readers), which runs only that island's value for each visitor and works on prerendered pages too. Without a reader, render the page on the server and cache it with a `cache-control` header instead.
 
 ## Requests for parts return 404
 
@@ -75,17 +79,17 @@ One 404 is normal. When a server does not have a part (usually because it restar
 
 If the second request also returns 404, the page no longer makes that part, because its data changed. The browser then reloads the page's data once. You'll see this right after publishing new data, and it recovers on its own.
 
-To avoid the rerun altogether, pass `handle` a [store](../40-build-and-deploy/20-stores.md).
+To avoid the rerun altogether, export a [store](../40-build-and-deploy/20-stores.md) from `src/islands.server.ts`.
 
 ## Requests for parts return 503
 
 The rebuild queue is full, and the browser will retry. This means a lot of visitors are asking for parts the server does not have, which often follows a deploy.
 
-A shared [store](../40-build-and-deploy/20-stores.md) fixes the cause. You can also raise the limits:
+A shared [store](../40-build-and-deploy/20-stores.md) fixes the cause. You can also raise the limits in `vite.config.ts`:
 
 ```ts
-/// file: src/hooks.server.ts
-export const handle = islands({ rebuild: { concurrency: 8, queue: 64 } });
+/// file: vite.config.ts
+islands({ rebuild: { concurrency: 8, queue: 64 } });
 ```
 
 ## The page jumps when an island loads
@@ -110,6 +114,15 @@ The library records the other parts an island reads and loads them first, so a p
 An island's children used `await`. The server renders an island's HTML synchronously, so it can't wait, and in dev the library logs a warning naming the part.
 
 You should [load the data into the part](50-async-mode.md) instead.
+
+## A streamed island renders in the browser
+
+A [streamed](../20-core-concepts/20-islands.md#streamed) island gives the server 10,000 milliseconds to finish. If it doesn't, the island renders in the browser instead, and it shows its skeleton until then. The server is slow for that page, so look at the data first. If the time is expected, raise the limit with `streamTimeout` in `vite.config.ts`:
+
+```ts
+/// file: vite.config.ts
+islands({ streamTimeout: 20_000 });
+```
 
 ## Table rows end up outside the table
 

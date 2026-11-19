@@ -1,11 +1,13 @@
 ---
 title: How it works
-description: What svelte-islands does on the server and in the browser: content-addressed parts, rebuilds, learned skeletons, and scheduled hydration.
+description: What svelte-islands does on the server and in the browser: content-addressed parts, rebuilds, learned skeletons, static components, shell page scripts, readers for fresh islands, and scheduled hydration.
 ---
 
 You don't need any of this to use the library, but it helps if you're debugging something (or you're just curious).
 
 ## On the server
+
+The Vite plugin installs the server's handle and the transport into SvelteKit's hooks, so the server answers part requests before your own code runs.
 
 `part` serializes the value, hashes the result, and keeps the text in memory and in your [store](../40-build-and-deploy/20-stores.md). A part of 4,096 characters or less goes into the page instead.
 
@@ -23,13 +25,21 @@ The page's HTML names only the path a part came from, never the query, so a toke
 
 The server turns each island's rendered HTML into a skeleton made of bars and blocks. The browser does the same from the live DOM, saving what it learns in `localStorage`.
 
-`Await` also renders its children on the server once its promise resolves, and learns from that HTML. So later visitors get a skeleton based on a server render that waited for the data.
+`Await` also renders its children on the server once its promise resolves, and builds its skeleton from that HTML. So later visitors get a skeleton based on a server render that waited for the data.
 
-## Part needs
+## What each part needs
 
 While the server renders an island, it records every other part the island reads, and writes the ones that are not inlined to `data-island-needs`. The browser loads them with the island's own part before it hydrates.
 
 Without this, the island could render differently from the server's HTML, and Svelte would clear that block until the part arrived.
+
+## Static components
+
+A component that can never change is _static_. Its markup has no event handlers, bindings, actions, or store reads, and its script only imports, declares types, and defines plain functions and values. It has no state, no lifecycle functions, and no context.
+
+The Vite plugin checks each component file and caches the result by its contents. Where a page, layout, or component renders a static component outside an `Island`, the plugin compiles that use so that the browser adopts the server's HTML without hydrating it. The component's code is not in the first load, and it's fetched when the browser is idle. After a client-side navigation, or when its props change, the component renders from its own chunk. An island whose snippet renders only static components is treated as `hydrate="never"`.
+
+There's no wrapper element, so a static component works inside a `<table>`, a `<ul>`, or a `<p>`, and its scoped styles still apply.
 
 ## Shared observers
 
@@ -51,11 +61,15 @@ An island that waits for a reader (`interaction`, `idle`, or `media`) doesn't do
 
 With the [Vite plugin](../20-core-concepts/70-vite-plugin.md), the build moves each island's snippet into its own chunk, and the server records which chunk belongs to which island. A page that renders normally loads only the chunks of the islands it needs.
 
-On a [shell page](../20-core-concepts/80-shell-pages.md), which is a page with `csr = false`, SvelteKit doesn't run its client, so something else has to boot the islands. The server writes the islands' data, their page values, and their chunk names into a JSON script, along with a small module that starts them. The module loads each island's chunk only when that island needs it.
+On a [shell page](../20-core-concepts/80-shell-pages.md), which is a page with `csr = false`, SvelteKit doesn't run its client, so something else has to boot the islands. The page's own instance script runs once in the browser. The plugin compiles it into a component with an empty template and mounts that with the page's `data`, `form`, and `params`, so its islands share live state and can call its functions. The server writes the islands' data, the page values they read, and their chunk names into a JSON script, along with a small module that starts them. The module loads each island's chunk only when that island needs it.
+
+If the page's script can't run in the browser, the islands fall back to a copy of the page values they read, as on 1.x, and functions can't cross. That happens when the page has no script, when it sets `islandsScript = false`, when it imports `$app/navigation`, `$app/forms`, or a server-only module, or when its data can't be serialized.
 
 ## Fresh requests
 
-A [fresh island](../20-core-concepts/90-fresh-islands.md) renders its fallback in the first response, so the page can be cached. When the page loads, the browser asks for its fresh islands at `/_parts/fresh`, using the page's address. The server renders that page again for this visitor, collects the fresh islands and their parts, and sends them back in one private response that shared caches never keep. The browser then draws each island from it. If the server can't render the page again, the islands keep the page's own values.
+A [fresh island](../20-core-concepts/90-fresh-islands.md) renders its fallback in the first response, so the page can be cached. The page's HTML carries a small signed token for each fresh island that has a [reader](../20-core-concepts/90-fresh-islands.md#readers). When the page loads, the browser asks for its fresh islands at `/_parts/fresh`, using the page's address, and the response is private, so shared caches never keep it.
+
+With a reader, the server runs only that reader for this visitor and renders only that island. Without one, the server renders the whole page again for this visitor, collects its fresh islands and their parts, and sends them back. If the server can't do either, the islands keep the page's own values.
 
 ## Held input
 

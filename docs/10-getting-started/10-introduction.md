@@ -49,7 +49,7 @@ While a part's data is on its way, the island shows a [skeleton](../20-core-conc
 
 ## More than islands
 
-Three extensions build on the core idea, and each has its own page. An optional [Vite plugin](../20-core-concepts/70-vite-plugin.md) gives each island its own chunk of JavaScript, so the browser downloads an island's code when it downloads the island's data. With the plugin, islands also work on pages with `csr = false`, through [shell pages](../20-core-concepts/80-shell-pages.md). And a [fresh island](../20-core-concepts/90-fresh-islands.md) renders for each visitor on a page that a server can still cache.
+Four extensions build on the core idea, and each has its own page. The Vite plugin, which setup adds, gives each island its own chunk of JavaScript, so the browser downloads an island's code when it downloads the island's data. With the plugin, islands also work on pages with `csr = false`, through [shell pages](../20-core-concepts/80-shell-pages.md), where the page's own script runs in the browser. A [fresh island](../20-core-concepts/90-fresh-islands.md) renders for each visitor on a page that a server can still cache. And a [static component](../20-core-concepts/95-static-components.md), one that can never change, ships as plain HTML that the browser doesn't hydrate, and its code stays out of the first load.
 
 ## What it won't do
 

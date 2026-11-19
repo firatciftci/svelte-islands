@@ -212,7 +212,7 @@ export async function load({ params, setHeaders }) {
 }
 ```
 
-A cached streamed response is not broken for readers with JavaScript, because the streamed values travel at the end of the same response. It is crawlers and readers without JavaScript who would get the skeletons. If that trade is fine for your site, `handle({ shareStreamed: true })` lets shared caches keep streamed responses.
+A cached streamed response is not broken for readers with JavaScript, because the streamed values travel at the end of the same response. It is crawlers and readers without JavaScript who would get the skeletons. If that tradeoff is fine for your site, `islands({ shareStreamed: true })` in `vite.config.ts` lets shared caches keep streamed responses.
 
 ## Back, forward, and anchors
 

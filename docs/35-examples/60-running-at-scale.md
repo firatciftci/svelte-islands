@@ -1,11 +1,11 @@
 ---
 title: Running at scale
-description: A worked example of moving a shop onto several Node processes behind a CDN, with a shared store, rebuilds after a deploy, a base path, and more.
+description: A worked example of moving a shop onto several Node processes behind a CDN, with a shared store, rebuilds after a deploy, fresh islands that work across servers, a base path, and more.
 ---
 
-With one long-running Node process, svelte-islands needs nothing beyond [setup](../10-getting-started/20-setup.md). Production is rarely that simple. Here a shop, served under `/shop`, moves onto several Node processes behind a CDN, and picks up the pieces that keep it fast and observable there: a shared store, limits sized for a deploy, locale handling, offline support, real-user timings, and a budget check in CI.
+With one long-running Node process, svelte-islands needs nothing beyond [setup](../10-getting-started/20-setup.md). Production is rarely that simple. Here a shop, served under `/shop`, moves onto several Node processes behind a CDN, and picks up the pieces that keep it fast and observable there: a shared store, limits sized for a deploy, fresh islands that any process can serve, locale handling, offline support, real-user timings, and a budget check in CI.
 
-Each section adds one thing to the hooks file, and [the whole file](#the-whole-hooks-file) comes last.
+Each section adds one thing to the configuration, and [the whole configuration](#the-whole-configuration) comes last. The settings go to `islands()` in `vite.config.ts`, and the store and the functions go in `src/islands.server.ts`.
 
 ## What changes with more than one process
 
@@ -15,20 +15,17 @@ Skeletons are learned per process too, so without something shared, each process
 
 ## A shared store
 
-A [store](../40-build-and-deploy/20-stores.md) fixes both, because every process can read what the others wrote:
+A [store](../40-build-and-deploy/20-stores.md) fixes both, because every process can read what the others wrote. Export it from `src/islands.server.ts`:
 
 ```ts
-/// file: src/hooks.server.ts
+/// file: src/islands.server.ts
 import { REDIS_URL } from "$app/env/private";
 import { Redis } from "ioredis";
-import { handle as islands } from "svelte-islands/server";
 import { compressed, redisStore } from "svelte-islands/stores";
 
 const client = new Redis(REDIS_URL);
 
-export const handle = islands({
-  store: compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 })),
-});
+export const store = compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 }));
 ```
 
 `compressed` gzips each entry before it reaches Redis, which matters when a page's parts run to megabytes. `ttl` lets entries expire after 30 days, so a tab left open for longer than that falls back to a rebuild. Without a `ttl`, entries never expire, and you will have to rely on Redis's own eviction (its `maxmemory-policy`, for example).
@@ -40,11 +37,8 @@ A store is a cache, so a read or write that fails does not fail the request. The
 Each process still keeps a copy of recent parts in memory, up to 64 MiB by default, so most requests never reach Redis. With a store behind it, that copy can be smaller:
 
 ```ts
-/// file: src/hooks.server.ts
-export const handle = islands({
-  store: compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 })),
-  memory: 32 * 1024 * 1024,
-});
+/// file: vite.config.ts
+islands({ memory: 32 * 1024 * 1024 });
 ```
 
 The limit counts characters of parts and deferred HTML, per process. Eight processes at the default would hold up to 512 MiB between them, so it's worth setting on purpose.
@@ -54,9 +48,8 @@ The limit counts characters of parts and deferred HTML, per process. Eight proce
 With a store, a deploy does not lose any parts. A rebuild only happens for a part the store does not have (one that expired, or whose write failed), so they become rare. They are also still the thing most likely to hurt after a deploy, so it pays to size the limits:
 
 ```ts
-/// file: src/hooks.server.ts
-export const handle = islands({
-  store: compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 })),
+/// file: vite.config.ts
+islands({
   memory: 32 * 1024 * 1024,
   rebuild: { concurrency: 2, queue: 64 },
 });
@@ -64,7 +57,22 @@ export const handle = islands({
 
 The limits are per process, so multiply by your process count to see the worst case for your database. Eight processes at the default `concurrency` of 4 can rerun 32 pages at once. Here each process reruns two at a time, and up to 64 more wait for a turn.
 
-When the queue is full, the server answers 503 with `retry-after: 1`, and the browser tries again after 1, 3, and 5 seconds. A longer queue turns more of those 503s into a short wait.
+When the queue is full, the server answers 503 with `retry-after: 1`, and the browser tries again after 1, 3, and 5 seconds. A longer queue means fewer of those 503s, and more requests get a short wait instead.
+
+## Fresh islands across servers
+
+A fresh island with a [reader](../20-core-concepts/90-fresh-islands.md#readers) sends a request for the server to run only its reader and render only that island. The request can land on any process, so every process has to check the same signature on it. Without a `key`, each process makes up its own, and a request that reaches another process renders the whole page instead.
+
+Set a long random string in your environment, the same on every process, and export it from `src/islands.server.ts`:
+
+```ts
+/// file: src/islands.server.ts
+import { ISLANDS_KEY } from "$app/env/private";
+
+export const key = ISLANDS_KEY;
+```
+
+To rotate keys, pass an array instead. The first one signs new requests, and the rest still verify requests that were signed before the change.
 
 ## Behind a CDN
 
@@ -73,9 +81,8 @@ Parts and deferred HTML are served with `cache-control: public, max-age=31536000
 By default, the server also compresses parts with Brotli and keeps the compressed copies in memory. If your CDN compresses responses itself, turn that off, because something that compresses a response twice leaves the browser with garbage:
 
 ```ts
-/// file: src/hooks.server.ts
-export const handle = islands({
-  store: compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 })),
+/// file: vite.config.ts
+islands({
   memory: 32 * 1024 * 1024,
   rebuild: { concurrency: 2, queue: 64 },
   compress: false,
@@ -89,35 +96,28 @@ It saves each process the memory for those copies, too.
 The shop shows prices in the visitor's language, and the same rows read differently in French. An island's text then depends on more than its data, so the library needs to know the locale through [`vary`](../40-build-and-deploy/10-node-servers.md#vary):
 
 ```ts
-/// file: src/hooks.server.ts
-import { type Handle, sequence } from "@sveltejs/kit/hooks";
-import { pickLocale } from "#lib/locale";
-import { handle as islands } from "svelte-islands/server";
+/// file: src/islands.server.ts
+import type { RequestEvent } from "@sveltejs/kit";
+import { pickLocale } from "$lib/locale";
 
-const locale: Handle = async ({ event, resolve }) => {
-  event.locals.locale = pickLocale(
-    event.request.headers.get("accept-language"),
-  );
-  return resolve(event);
-};
-
-export const handle = sequence(
-  locale,
-  islands({ vary: (event) => event.locals.locale }),
-);
+export const vary = (event: RequestEvent) =>
+  pickLocale(event.request.headers.get("accept-language"));
 ```
 
-The `locale` handle goes first, which may look like it breaks the rule about putting the library early. It does not, since `locale` never answers a request itself. The library answers requests for parts without calling the handles after it, and it calls `vary` for those requests too, so whatever `vary` reads has to be set before it runs.
+The library answers requests for parts before your own `handle` runs, and it calls `vary` for those requests too. So `vary` reads the request header itself, rather than a value that a `handle` sets on `event.locals`.
 
 A rebuild is an internal request, and it carries only `accept-language` from the request that asked for the part. The shop's CDN adds an `x-country` header, and the catalog's `load` reads it to choose a currency, so [`prepare`](../40-build-and-deploy/10-node-servers.md#prepare) forwards it:
 
 ```ts
-/// file: src/hooks.server.ts
-export const handle = islands({
-  prepare: ({ headers }, event) => {
-    headers.set("x-country", event.request.headers.get("x-country") ?? "");
-  },
-});
+/// file: src/islands.server.ts
+import type { RequestEvent } from "@sveltejs/kit";
+
+export const prepare = (
+  { headers }: { headers: Headers },
+  event: RequestEvent,
+) => {
+  headers.set("x-country", event.request.headers.get("x-country") ?? "");
+};
 ```
 
 Your CDN has to send that header on requests for parts as well as pages, or the rebuild will not have it to forward.
@@ -126,16 +126,7 @@ Cookies are never forwarded, which is one more reason a public part must not dep
 
 ## A base path
 
-The shop lives under `/shop`, so it sets [`paths.base`](https://svelte.dev/docs/kit/configuration#paths). Parts live under the base path too, and the browser needs to know where:
-
-```ts
-/// file: src/hooks.ts
-import { islands } from "svelte-islands";
-
-export const transport = islands({ prefix: "/shop/_parts/" });
-```
-
-The same prefix appears in two more places below: the service worker, and the budget file's page paths.
+The shop lives under `/shop`, so it sets [`paths.base`](https://svelte.dev/docs/kit/configuration#paths). The plugin reads that setting, so parts live under `/shop/_parts/` with no further configuration. The service worker below still needs the prefix, since it runs in the browser and can't see your config.
 
 ## Offline
 
@@ -299,39 +290,53 @@ Most of what goes wrong shows up in the first few minutes after a deploy:
 
 [Troubleshooting](../70-appendix/20-troubleshooting.md#requests-for-parts-return-503) covers each of these in more detail.
 
-## The whole hooks file
+## The whole configuration
+
+The settings from this example go in `vite.config.ts`:
 
 ```ts
-/// file: src/hooks.server.ts
-import { REDIS_URL } from "$app/env/private";
-import { type Handle, sequence } from "@sveltejs/kit/hooks";
-import { pickLocale } from "#lib/locale";
+/// file: vite.config.ts
+import { sveltekit } from "@sveltejs/kit/vite";
+import { islands } from "svelte-islands/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [
+    sveltekit(),
+    islands({
+      memory: 32 * 1024 * 1024,
+      rebuild: { concurrency: 2, queue: 64 },
+      compress: false,
+    }),
+  ],
+});
+```
+
+And the store, the functions, and the key go in `src/islands.server.ts`:
+
+```ts
+/// file: src/islands.server.ts
+import type { RequestEvent } from "@sveltejs/kit";
+import { ISLANDS_KEY, REDIS_URL } from "$app/env/private";
+import { pickLocale } from "$lib/locale";
 import { Redis } from "ioredis";
-import { handle as islands } from "svelte-islands/server";
 import { compressed, redisStore } from "svelte-islands/stores";
 
 const client = new Redis(REDIS_URL);
 
-const locale: Handle = async ({ event, resolve }) => {
-  event.locals.locale = pickLocale(
-    event.request.headers.get("accept-language"),
-  );
-  return resolve(event);
-};
+export const store = compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 }));
 
-export const handle = sequence(
-  locale,
-  islands({
-    store: compressed(redisStore(client, { ttl: 60 * 60 * 24 * 30 })),
-    memory: 32 * 1024 * 1024,
-    rebuild: { concurrency: 2, queue: 64 },
-    compress: false,
-    vary: (event) => event.locals.locale,
-    prepare: ({ headers }, event) => {
-      headers.set("x-country", event.request.headers.get("x-country") ?? "");
-    },
-  }),
-);
+export const key = ISLANDS_KEY;
+
+export const vary = (event: RequestEvent) =>
+  pickLocale(event.request.headers.get("accept-language"));
+
+export const prepare = (
+  { headers }: { headers: Headers },
+  event: RequestEvent,
+) => {
+  headers.set("x-country", event.request.headers.get("x-country") ?? "");
+};
 ```
 
 ## Making it your own

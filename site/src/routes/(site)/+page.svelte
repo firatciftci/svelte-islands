@@ -222,7 +222,7 @@
   <section class="sheet setup">
     <h2>Setting it up</h2>
     <p>
-      Three lines, and then nothing on your pages changes until you make your
+      One plugin, and then nothing on your pages changes until you make your
       first island.
     </p>
     <div class="prose">

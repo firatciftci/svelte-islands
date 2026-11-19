@@ -825,11 +825,11 @@ function sourceFile(target: string) {
 
 const DESCRIPTIONS: Record<string, string> = {
   "reference/svelte-islands":
-    "API reference for svelte-islands: Island, Await, Pending, unroll, load, peek, observe, context, and the transport that carries parts to the browser.",
+    "API reference for svelte-islands: Island, Await, Pending, observe, context, and the transport that carries parts to the browser. The low-level functions are in svelte-islands/advanced.",
   "reference/server":
-    "API reference for svelte-islands/server: part and fresh make parts in load, handle serves them, and stream() handles slow data.",
+    "API reference for svelte-islands/server: part and fresh make parts in load, the handle serves them, reader makes readers for fresh islands, and stream() handles slow data.",
   "reference/vite":
-    "API reference for svelte-islands/vite: the Vite plugin that gives each island its own chunk and boots islands on pages with csr = false.",
+    "API reference for svelte-islands/vite: the Vite plugin, which installs the server's handle, gives each island its own chunk, and boots islands on pages with csr = false.",
   "reference/stores":
     "API reference for svelte-islands/stores: file, Redis, R2, and S3 stores for parts, a compression wrapper, and the Store type for writing your own.",
   "reference/sw":

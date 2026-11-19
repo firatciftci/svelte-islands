@@ -28,16 +28,24 @@ A private part nested inside a public part throws an error, because the outer pa
 
 ## Per-visitor islands on cached pages
 
-A private part keeps data out of public URLs, but the page is still one page for everyone. If a cached page needs an island that shows each visitor's own data, use `render="fresh"`. The island is rendered for each visitor when the browser asks for it, and its part comes from `fresh()`, which reads the value from the visitor's request and keeps it private:
+A private part keeps data out of public URLs, but the page is still one page for everyone. If a cached page needs an island that shows each visitor's own data, use `render="fresh"`. The island is rendered for each visitor when the browser asks for it. Its part comes from `fresh()`, and a [reader](../20-core-concepts/90-fresh-islands.md#readers) tells the server how to read the value from the visitor's request, so that the fresh request runs only that reader and renders only that island:
+
+```ts
+/// file: src/islands.server.ts
+import { reader } from "svelte-islands/server";
+
+export const cart = reader(async (event) =>
+  getCart(event.cookies.get("session")),
+);
+```
 
 ```ts
 /// file: src/routes/cart/+page.server.ts
 import { fresh } from "svelte-islands/server";
+import { cart } from "../../islands.server";
 
-export async function load({ cookies }) {
-  return {
-    cart: await fresh("cart", () => getCart(cookies.get("session")), []),
-  };
+export async function load() {
+  return { cart: await fresh("cart", cart, []) };
 }
 ```
 
@@ -59,10 +67,10 @@ In dev, the library warns when a public part is made during a request that has r
 
 ```
 islands_part_after_cookies
-part("account") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to handle().
+part("account") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to islands() in vite.config.ts.
 https://firatciftci.github.io/svelte-islands/docs/appendix/errors#islands_part_after_cookies
 ```
 
-You can turn this off with `handle({ warnOnCookies: false })`, and the [`no-public-per-visitor-part`](../50-tooling/20-eslint.md) ESLint rule catches common cases as you write.
+You can turn this off with `islands({ warnOnCookies: false })` in `vite.config.ts`, and the [`no-public-per-visitor-part`](../50-tooling/20-eslint.md) ESLint rule catches common cases as you write.
 
 If a part with personal data has already gone out, add `private: true` and treat what went out as public.

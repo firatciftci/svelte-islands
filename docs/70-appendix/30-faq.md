@@ -1,6 +1,6 @@
 ---
 title: Frequently asked questions
-description: Answers to common questions about svelte-islands: when not to use it, whether it needs a server, versions, search engines, and how much JavaScript it adds.
+description: Answers to common questions about svelte-islands: when not to use it, whether it needs a server or changes your hooks, versions, search engines, and how much JavaScript it adds.
 ---
 
 ## When shouldn't I use this?
@@ -12,6 +12,10 @@ The other case is a page where most of what's on it has to be live as soon as it
 ## Does it need a server?
 
 No. [Prerendered pages](../40-build-and-deploy/30-prerendering.md) work on any static host, and these docs are an example. A server adds [rebuilds](../40-build-and-deploy/10-node-servers.md#rebuilds), which a static host can't do.
+
+## Do I need to change my hooks files?
+
+No. Adding `islands()` from `svelte-islands/vite` to `vite.config.ts` installs the server's handle and the transport for you, so `hooks.server.ts` and `hooks.ts` don't need a line for the library. The store and the readers go in `src/islands.server.ts`. If you're moving from 1.x, `npx svelte-islands migrate` removes the old lines, and [migrating](10-migrating.md) explains the steps.
 
 ## Can I use it without SvelteKit?
 
@@ -33,7 +37,7 @@ It also has no effect on table rows. You can use both, though.
 
 [Mochi](https://github.com/khromov/mochi) by Stanislav Khromov is its own SSR framework for Svelte 5 on Bun, with islands built in, and several features here follow it (see [credits](80-credits.md)). [ogygia](https://www.ogygiajs.dev/) adds islands to SvelteKit routes that switch SvelteKit's client off.
 
-Here you keep all of SvelteKit, and an island stays part of your component, so it can use the page's state, functions, and context. [Compared with ogygia and Mochi](../10-getting-started/40-compared.md) goes through the differences, and the cases where you'd pick one of the others.
+Here you keep all of SvelteKit, and an island stays part of your component, so it can use the page's state, functions, and context. For the differences, and the cases where you'd pick one of the others, see [Compared with ogygia and Mochi](../10-getting-started/40-compared.md).
 
 ## How does this compare with Astro?
 
@@ -41,11 +45,15 @@ Astro is a different framework that ships no JavaScript by default. If you've us
 
 Here you keep SvelteKit's routing, `load`, and client-side navigation, and each island's data lives at its own URL.
 
+## Does it make my components faster?
+
+Only a little, and mostly on pages built from many components. A component that can never change is [static](../20-core-concepts/95-static-components.md), so the browser adopts its server HTML without hydrating it, and its code stays out of the first load. Plain markup gets no faster, since Svelte already hydrates that cheaply. The option is on by default, and `islands({ staticComponents: false })` in `vite.config.ts` turns it off.
+
 ## Is it ready for production?
 
-It's close, and we would like you to know exactly how close.
+It's close.
 
-The library was built for [electionsarchive.com](https://electionsarchive.com), where an earlier version runs in production. The current design has a full test suite (including real browsers, the oldest supported versions, and Cloudflare's runtime) but has not yet been through production traffic, and 1.0 will wait until it has.
+The library was built for [electionsarchive.com](https://electionsarchive.com), where an earlier version runs in production. The current design has a full test suite (including real browsers, the oldest supported versions, and Cloudflare's runtime), but it hasn't been through much production traffic yet, so test your own pages before you rely on it.
 
 ## Will search engines see my content?
 

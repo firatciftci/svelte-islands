@@ -1,9 +1,9 @@
 ---
-title: Init and inspect
-description: npx svelte-islands init sets up a SvelteKit app, and npx svelte-islands inspect reads a running page and reports its islands, with a JSON form for scripts and CI.
+title: Init, migrate, and inspect
+description: npx svelte-islands init sets up a SvelteKit app, npx svelte-islands migrate moves a 1.x app to 2.0, and npx svelte-islands inspect reads a running page and reports its islands, with a JSON form for scripts and CI.
 ---
 
-The CLI has two commands. `init` makes the setup changes for you, and `inspect` tells you what a running page actually sends.
+The CLI has three commands. `init` sets up a new app, `migrate` moves a 1.x app to 2.0, and `inspect` tells you what a running page actually sends.
 
 ## init
 
@@ -13,29 +13,9 @@ Run `init` in your app's directory:
 npx svelte-islands init
 ```
 
-It makes four changes:
+It adds `islands()` from `svelte-islands/vite` next to `sveltekit()` in your Vite config, and no other setup is needed. The plugin installs the server's handle and the browser's transport itself, and it adds the stylesheet, so `init` doesn't touch your hooks files or your layout.
 
-- `src/hooks.ts` gets the transport, `export const transport = islands();`, which decodes parts in the browser
-- `src/hooks.server.ts` gets the `handle` from `svelte-islands/server`
-- `src/routes/+layout.svelte` imports the stylesheet, `svelte-islands/styles.css`
-- the Vite config adds `islands()` from `svelte-islands/vite` next to `sveltekit()`
-
-Each change happens only when it's missing. A file that already has the change is left alone, so running `init` again is safe. If your hooks file already has a `handle`, `init` renames it to `app` (or `app2`, if `app` is taken) and runs it after the islands' handle:
-
-```ts
-import { sequence } from "@sveltejs/kit/hooks";
-import { handle as islands } from "svelte-islands/server";
-
-const app = async ({ event, resolve }) => resolve(event);
-
-export const handle = sequence(islands(), app);
-```
-
-A `handle` exported from a list, as in `export { auth as handle }`, gets the same treatment under a new name, so the list exports `handleWithIslands as handle`. An existing `transport` becomes the `codecs` that `islands()` keeps alongside its own.
-
-If your app sets `paths.base` in its Vite or Svelte config, `init` gives the transport the matching prefix, such as `islands({ prefix: "/docs/_parts/" })`, so that the browser asks for parts under your base path. It can only read a plain string. When the base comes from somewhere else (`process.env.BASE_PATH`, for example), `init` prints a note, and you'll need to pass the prefix yourself.
-
-Each step prints one line, which starts with one of four words:
+Each file `init` looks at gets one line, which starts with one of four words:
 
 - `created`: the file didn't exist, so `init` made it
 - `updated`: the file existed, and `init` changed it
@@ -45,27 +25,36 @@ Each step prints one line, which starts with one of four words:
 On a new SvelteKit app, the first run prints this:
 
 ```
-created: src/hooks.ts
-created: src/hooks.server.ts
-created: src/routes/+layout.svelte
 updated: vite.config.ts
 ```
 
-A second run prints `unchanged` for all four. The exit code is 0 when no step was skipped, 1 when a step was skipped, and 2 when the directory has no `package.json`, or when `--store` names a store `init` doesn't know. Pass a directory as the argument to run `init` somewhere other than the current one.
+There's no line for `src/islands.server.ts`, because the default store needs no file, so `init` doesn't write one. A second run prints `unchanged: vite.config.ts`. The exit code is 0 when no step was skipped, 1 when a step was skipped, for example because the Vite config has no `sveltekit()` call for `init` to add the plugin next to, and 2 when the directory has no `package.json`, or when `--store` names a store `init` doesn't know. Pass a directory as the argument to run `init` somewhere other than the current one.
 
 ### Choosing a store
 
-By default the handle keeps parts in memory. Pass `--store` to set up a [store](../40-build-and-deploy/20-stores.md) instead:
+By default, parts stay in memory, and the app needs no store. Pass `--store` to write one into `src/islands.server.ts`, where the plugin reads the `store` export:
 
 ```sh
 npx svelte-islands init --store redis
 ```
 
-- `redis` uses `redisStore` with a client from `ioredis` and the `REDIS_URL` environment variable, so install `ioredis` and set the variable
-- `r2` uses `r2Store` with an R2 bucket bound as `PARTS`, and lowers `memory` to fit a Worker, as [Cloudflare Workers](../40-build-and-deploy/40-cloudflare-workers.md) explains
-- `none` keeps parts in memory, which is the default
+- `redis` writes a store with `redisStore`, a client from `ioredis`, and the `REDIS_URL` environment variable, so install `ioredis` and set the variable
+- `r2` writes a store with `r2Store` and the `PARTS` binding, and passes `memory: 16 * 1024 * 1024` to `islands()`, which fits a Worker, as [Cloudflare Workers](../40-build-and-deploy/40-cloudflare-workers.md) explains. Bind an R2 bucket as `PARTS` in your Wrangler config.
+- `none` writes nothing, which is the default
 
-The store only goes in when `init` writes the handle. If your hooks already use svelte-islands, add the store yourself.
+If `src/islands.server.ts` already mentions `store`, `init` leaves the file alone. For more on stores, see [Stores](../40-build-and-deploy/20-stores.md).
+
+## migrate
+
+`migrate` moves a 1.x app to 2.0. Run it in your app's directory, on a clean working tree, so the diff shows only what it changed:
+
+```sh
+npx svelte-islands migrate
+```
+
+It moves the handle and the transport out of your hooks files and into the plugin and `src/islands.server.ts`, removes the stylesheet import, and moves the advanced functions to `svelte-islands/advanced`. The [migration guide](../70-appendix/10-migrating.md#from-1x-to-20) covers what changes, what the command can't do, and what to check afterward.
+
+Each change prints one of three words: `created` or `updated` for a file it wrote, and `deleted` for a hooks file that only installed the library. A `note:` line says why a hooks file stayed as it is, and a `skipped:` line says what you need to add yourself. An app that's already on 2.0 gets `Nothing to change: the app already looks like 2.0.`, so the command is safe to run again. The exit code is 0 when everything migrated, 1 when something was skipped, and 2 when the arguments are wrong or the directory has no `package.json`. `-h` prints its usage.
 
 ## inspect
 

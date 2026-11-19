@@ -79,7 +79,7 @@ Logged once in development when the svelte-islands handle runs without the Vite 
 
 ## `islands_shell_script`
 
-Logged once when a [shell page](../20-core-concepts/80-shell-pages.md) has data that SvelteKit couldn't serialize, so the page's own script can't run in the browser. Its islands still work, and each gets a copy of the page values it reads instead, as on 1.x. Keep the page's `load` data to values SvelteKit can serialize, or move the value that can't be serialized into a module the island imports.
+Logged once in development when a [shell page](../20-core-concepts/80-shell-pages.md) has data that SvelteKit couldn't serialize, so the page's own script can't run in the browser. Its islands still work, and each gets a copy of the page values it reads instead, as on 1.x. Keep the page's `load` data to values SvelteKit can serialize, or move the value that can't be serialized into a module the island imports.
 
 ## `islands_fresh_key`
 
