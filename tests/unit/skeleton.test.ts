@@ -88,6 +88,20 @@ describe("skeletonize", () => {
       skeletonize("<div><p>open <b>tags <<>> </div></span>"),
     ).not.toThrow();
   });
+
+  it("reads markup inside scripts and styles as text", () => {
+    const tricky = skeletonize(
+      `<section class="outer"><script>const html = "</section><p class='fake'>";</script><style>a::after { content: "</section>"; }</style><p class="real">text</p></section>`,
+    );
+    expect(tricky).not.toContain("fake");
+    expect(tricky).toMatch(/<section class="outer"[^>]*>.*class="real".*<\/section>$/su);
+  });
+
+  it("reads a > inside a quoted attribute", () => {
+    expect(skeletonize(`<div class="a>b"><p>text</p></div>`)).toContain(
+      'class="a>b"',
+    );
+  });
 });
 
 describe("outline", () => {
@@ -97,6 +111,12 @@ describe("outline", () => {
     );
     expect(found).toContain("Results");
     expect(found).not.toContain("long text");
+  });
+
+  it("decodes numeric entities in headings", () => {
+    expect(outline("<section><h2>Caf&#233; &#x2615;</h2></section>")).toContain(
+      "Café ☕",
+    );
   });
 
   it("gives nothing when there are no headings", () => {

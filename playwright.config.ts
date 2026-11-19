@@ -21,7 +21,7 @@ function node(port: number) {
 
 export default defineConfig({
   testDir: "tests/e2e",
-  testIgnore: "workers.spec.ts",
+  testIgnore: ["workers.spec.ts", "hooks.spec.ts"],
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
@@ -39,6 +39,12 @@ export default defineConfig({
     },
     { name: "firefox", use: devices["Desktop Firefox"] },
     { name: "webkit", use: devices["Desktop Safari"] },
+    {
+      name: "dev hooks",
+      testMatch: "hooks.spec.ts",
+      testIgnore: [],
+      dependencies: ["chromium", "firefox", "webkit"],
+    },
   ],
   webServer: [
     node(A),

@@ -7,8 +7,110 @@ type Branch = {
 
 type Twig = Branch | string;
 
-const TOKEN =
-  /<!--[\s\S]*?-->|<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|[^<]+|</gu;
+const RAW_TEXT = new Set([
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+]);
+
+const NAME_START = /[a-zA-Z]/u;
+
+const NAME_END = /[\s/>]/u;
+
+type Token =
+  | { kind: "open"; tag: string; attributes: string; isSelfClosing: boolean }
+  | { kind: "close"; tag: string }
+  | { kind: "text"; text: string };
+
+function tagEnd(html: string, from: number) {
+  let quote = "";
+  for (let at = from; at < html.length; at++) {
+    const character = html[at];
+    if (quote !== "") {
+      if (character === quote) {
+        quote = "";
+      }
+    } else if (character === '"' || character === "'") {
+      quote = character;
+    } else if (character === ">") {
+      return at;
+    }
+  }
+  return -1;
+}
+
+function* tokens(html: string): Generator<Token> {
+  const lower = html.toLowerCase();
+  let at = 0;
+  let text = "";
+  const flush = function* () {
+    if (text !== "") {
+      yield { kind: "text" as const, text };
+      text = "";
+    }
+  };
+  while (at < html.length) {
+    const next = html.indexOf("<", at);
+    if (next === -1) {
+      text += html.slice(at);
+      break;
+    }
+    text += html.slice(at, next);
+    at = next;
+    if (html.startsWith("<!--", at)) {
+      const close = html.indexOf("-->", at + 4);
+      at = close === -1 ? html.length : close + 3;
+      continue;
+    }
+    const isClosing = html[at + 1] === "/";
+    const nameAt = at + (isClosing ? 2 : 1);
+    if (!NAME_START.test(html[nameAt] ?? "")) {
+      text += "<";
+      at++;
+      continue;
+    }
+    const end = tagEnd(html, nameAt);
+    if (end === -1) {
+      text += html.slice(at);
+      break;
+    }
+    let nameEnd = nameAt;
+    while (nameEnd < end && !NAME_END.test(html[nameEnd] ?? "")) {
+      nameEnd++;
+    }
+    const tag = html.slice(nameAt, nameEnd).toLowerCase();
+    yield* flush();
+    if (isClosing) {
+      yield { kind: "close", tag };
+      at = end + 1;
+      continue;
+    }
+    const inside = html.slice(nameEnd, end);
+    const isSelfClosing = inside.trimEnd().endsWith("/");
+    yield {
+      kind: "open",
+      tag,
+      attributes: isSelfClosing ? inside.trimEnd().slice(0, -1) : inside,
+      isSelfClosing,
+    };
+    at = end + 1;
+    if (RAW_TEXT.has(tag) && !isSelfClosing) {
+      const close = lower.indexOf(`</${tag}`, at);
+      const stop = close === -1 ? html.length : close;
+      if (stop > at) {
+        yield { kind: "text", text: html.slice(at, stop) };
+      }
+      at = stop;
+    }
+  }
+  yield* flush();
+}
 
 const ATTRIBUTE =
   /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
@@ -105,8 +207,21 @@ const ENTITIES: Record<string, string> = {
 
 function decode(text: string) {
   return text.replaceAll(
-    /&(amp|lt|gt|quot|#39|nbsp);/gu,
-    (_, name: string) => ENTITIES[name] ?? "",
+    /&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|#39|nbsp));/giu,
+    (entity, decimal?: string, hex?: string, name?: string) => {
+      const point =
+        decimal == null
+          ? hex == null
+            ? null
+            : Number.parseInt(hex, 16)
+          : Number.parseInt(decimal, 10);
+      if (point == null) {
+        return ENTITIES[name ?? ""] ?? entity;
+      }
+      return point > 0 && point <= 0x10ffff
+        ? String.fromCodePoint(point)
+        : entity;
+    },
   );
 }
 
@@ -154,34 +269,27 @@ function parse(html: string) {
     isFilled: true,
   };
   const stack: Array<typeof root> = [root];
-  for (const match of html.matchAll(TOKEN)) {
-    const [token, closing, opening, rest, selfClosing] = match;
-    if (token.startsWith("<!--")) {
-      continue;
-    }
+  for (const token of tokens(html)) {
     const parent = stack.at(-1) ?? root;
-    if (closing != null) {
-      const tag = closing.toLowerCase();
-      const at = stack.findLastIndex((open) => open.tag === tag);
+    if (token.kind === "close") {
+      const at = stack.findLastIndex((open) => open.tag === token.tag);
       if (at > 0) {
         stack.length = at;
       }
-      continue;
-    }
-    if (opening != null) {
+    } else if (token.kind === "open") {
       const element: Parsed = {
-        tag: opening.toLowerCase(),
-        attributes: attributes(rest ?? ""),
+        tag: token.tag,
+        attributes: attributes(token.attributes),
         children: [],
         isFilled: false,
       };
       parent.children.push(element);
-      if (selfClosing !== "/" && !VOID.has(element.tag)) {
+      if (!token.isSelfClosing && !VOID.has(element.tag)) {
         stack.push(element);
       }
-      continue;
+    } else {
+      parent.children.push(decode(token.text));
     }
-    parent.children.push(decode(token));
   }
   hasContent(root);
   return root;
