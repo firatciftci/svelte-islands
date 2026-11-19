@@ -40,6 +40,11 @@
       "svelte": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./advanced": {
+      "types": "./dist/advanced.d.ts",
+      "svelte": "./dist/advanced.js",
+      "default": "./dist/advanced.js"
+    },
     "./server": {
       "types": "./dist/server.d.ts",
       "svelte": "./dist/server.js",

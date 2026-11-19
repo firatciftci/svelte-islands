@@ -4,6 +4,7 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
+      "svelte-islands/advanced": ["../src/lib/advanced.ts"],
       "svelte-islands/server": ["../src/lib/server.ts"],
       "svelte-islands": ["../src/lib/index.ts"]
     }

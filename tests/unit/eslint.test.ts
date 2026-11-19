@@ -177,13 +177,13 @@ describe("no-loaded-in-client", () => {
       { filename: "/app/src/routes/+page.ts", code: `const a = image.loaded;` },
       {
         filename: "/app/src/routes/+page.ts",
-        code: `import { peek } from "svelte-islands"; const a = peek(part);`,
+        code: `import { peek } from "svelte-islands/advanced"; const a = peek(part);`,
       },
     ],
     invalid: [
       {
         filename: "/app/src/routes/+page.ts",
-        code: `import { peek } from "svelte-islands"; const a = data.rows.loaded;`,
+        code: `import { peek } from "svelte-islands/advanced"; const a = data.rows.loaded;`,
         errors: [{ messageId: "loaded" }],
       },
     ],

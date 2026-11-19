@@ -1,7 +1,8 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { load, peek, type Part } from "svelte-islands";
+  import type { Part } from "svelte-islands";
+  import { load, peek } from "svelte-islands/advanced";
 
   type Entry = {
     slug: string;

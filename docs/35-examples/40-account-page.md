@@ -52,7 +52,8 @@ export async function load({ cookies }) {
 ```svelte
 <!--- file: src/routes/account/+page.svelte --->
 <script>
-  import { Await, Island, peek } from "svelte-islands";
+  import { Await, Island } from "svelte-islands";
+  import { peek } from "svelte-islands/advanced";
   import BuyAgain from "./BuyAgain.svelte";
   import OrderList from "./OrderList.svelte";
 

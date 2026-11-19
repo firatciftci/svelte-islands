@@ -35,7 +35,7 @@ Your own lazy content can join in with `whenWanted`, which calls your function w
 
 ```svelte
 <script>
-  import { loadNow, whenWanted } from "svelte-islands";
+  import { loadNow, whenWanted } from "svelte-islands/advanced";
 
   let { data } = $props();
 

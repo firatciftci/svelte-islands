@@ -41,7 +41,8 @@ The numbers across the top of a dashboard are what people look at first, and the
 ```svelte
 <!--- file: src/routes/dashboard/+page.svelte --->
 <script>
-  import { Island, peek } from "svelte-islands";
+  import { Island } from "svelte-islands";
+  import { peek } from "svelte-islands/advanced";
   import CategoryChart from "./CategoryChart.svelte";
   import OrderChart from "./OrderChart.svelte";
   import OrderTable from "./OrderTable.svelte";

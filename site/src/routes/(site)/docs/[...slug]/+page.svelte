@@ -2,7 +2,8 @@
   import { afterNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { tick } from "svelte";
-  import { Island, load } from "svelte-islands";
+  import { Island } from "svelte-islands";
+  import { load } from "svelte-islands/advanced";
   import Meta from "#lib/components/Meta.svelte";
   import Comments from "#lib/examples/Comments.svelte";
   import Dashboard from "#lib/examples/Dashboard.svelte";

@@ -41,7 +41,7 @@ To keep that click as well, you can remember it in a small inline script in `app
 ```svelte
 <!--- file: src/routes/+layout.svelte --->
 <script>
-  import { replay } from "svelte-islands";
+  import { replay } from "svelte-islands/advanced";
 
   $effect(() => {
     const early = window.takeEarlyClick();

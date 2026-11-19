@@ -7,7 +7,7 @@ An island delays the cost of a long list, but it does not reduce it. Once it wak
 
 ```svelte
 <script>
-  import { unroll } from "svelte-islands";
+  import { unroll } from "svelte-islands/advanced";
 
   let { rows } = $props();
 

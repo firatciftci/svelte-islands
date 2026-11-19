@@ -226,7 +226,7 @@ The data waits now, but 5,000 rows are still in the HTML, and when someone sorts
 ```svelte
 <!--- file: src/routes/products/ProductTable.svelte --->
 <script lang="ts">
-+++  import { unroll } from "svelte-islands";+++
++++  import { unroll } from "svelte-islands/advanced";+++
   import type { Product } from "#lib/server/catalog.js";
 
   let { products }: { products: Array<Product> } = $props();

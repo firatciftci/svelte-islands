@@ -7,7 +7,7 @@ Every error and warning from svelte-islands starts with a code and ends with a l
 
 ```
 islands_part_after_cookies
-part("account") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to handle().
+part("account") was made during a request that read cookies. Parts are served from a public, immutable URL. If this value differs per visitor, pass { private: true }. If it doesn't, pass warnOnCookies: false to islands() in vite.config.ts.
 https://firatciftci.github.io/svelte-islands/docs/appendix/errors#islands_part_after_cookies
 ```
 
@@ -23,7 +23,7 @@ Thrown when an island with `as="tbody"` doesn't use `render="server"`. A `<tbody
 
 ## `islands_part_after_cookies`
 
-Logged in development when a request reads cookies and then makes a part without `private: true`. Public parts are stored and served to everyone, so a value that depends on the cookie would reach other visitors. Pass `{ private: true }` if the value differs per visitor. If it doesn't, pass `warnOnCookies: false` to `handle()`. See [private data](../60-best-practices/10-private-data.md).
+Logged in development when a request reads cookies and then makes a part without `private: true`. Public parts are stored and served to everyone, so a value that depends on the cookie would reach other visitors. Pass `{ private: true }` if the value differs per visitor. If it doesn't, pass `warnOnCookies: false` to `islands()` in `vite.config.ts`. See [private data](../60-best-practices/10-private-data.md).
 
 ## `islands_await_while_rendering`
 
@@ -43,7 +43,7 @@ Logged in development when a route's `csr` export and its HTML disagree: the Vit
 
 ## `islands_fresh_failed`
 
-Logged when the server can't render a page again for its [fresh islands](../20-core-concepts/90-fresh-islands.md), so they show the values the page was rendered with. Most often the page is prerendered, and the server can't render a prerendered page again. Render the page on the server and cache it with `cache-control` instead. See [fresh islands show the page's own values](20-troubleshooting.md#fresh-islands-show-the-pages-own-values).
+Logged when the server can't render a page again for its [fresh islands](../20-core-concepts/90-fresh-islands.md), so they show the values the page was rendered with. Most often the page is prerendered, and the server can't render a prerendered page again. Give each fresh island a [reader](../20-core-concepts/90-fresh-islands.md#readers), which fetches its value without rendering the page, or render the page on the server and cache it with `cache-control`. See [fresh islands show the page's own values](20-troubleshooting.md#fresh-islands-show-the-pages-own-values).
 
 ## `islands_island_kept`
 
@@ -64,3 +64,23 @@ Thrown in the browser when an island has no `children` snippet and no code from 
 ## `islands_part_failed`
 
 Logged in the browser when a part's data couldn't be downloaded or decoded, followed by the error. The island can't hydrate without it. See [an island stays static and its controls don't respond](20-troubleshooting.md#an-island-stays-static-and-its-controls-dont-respond) for what to look for in the network panel.
+
+## `islands_kit_changed`
+
+Thrown at build time when the Vite plugin can't find the line it expects in one of SvelteKit's generated files. The plugin installs the svelte-islands hooks by adding a line to those files, so a SvelteKit release that changes them can break that step. Set `islands({ hooks: false })` and install the hooks yourself, as [manual hooks](../20-core-concepts/70-vite-plugin.md#manual-hooks) shows, and [report it](https://github.com/firatciftci/svelte-islands/issues) with your SvelteKit version.
+
+## `islands_handle_twice`
+
+Logged once when the svelte-islands handle runs twice in one request. The Vite plugin already installs it, so a `handle` left over from 1.x in `hooks.server.ts` runs a second time and does nothing. Remove it (`npx svelte-islands migrate` does this for you), or set `islands({ hooks: false })` if you'd rather install the hooks yourself.
+
+## `islands_no_plugin`
+
+Logged once in development when the svelte-islands handle runs without the Vite plugin. The plugin moves island code into its own chunks and reads `src/islands.server.ts`, so without it islands hydrate with the page's bundle and the store is never set up. Add `islands()` from `svelte-islands/vite` next to `sveltekit()` in `vite.config.ts`.
+
+## `islands_shell_script`
+
+Logged once when a [shell page](../20-core-concepts/80-shell-pages.md) has data that SvelteKit couldn't serialize, so the page's own script can't run in the browser. Its islands still work, and each gets a copy of the page values it reads instead, as on 1.x. Keep the page's `load` data to values SvelteKit can serialize, or move the value that can't be serialized into a module the island imports.
+
+## `islands_fresh_key`
+
+Logged once when a page has a fresh island with a reader, and `src/islands.server.ts` doesn't export a `key`. Each fresh request carries a token signed with the key, so the server can trust which reader to call. Without one, each server makes up its own key, and a request that reaches a different server, or the same server after a restart, falls back to rendering the whole page. Export a long, random string as `key`, or an array of keys when you're rotating them, as [fresh readers](../20-core-concepts/90-fresh-islands.md#readers) shows.

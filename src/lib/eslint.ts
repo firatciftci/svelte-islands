@@ -204,7 +204,9 @@ const noLoadedInClient: Rule.RuleModule = {
     const reads: Array<Rule.Node> = [];
     return {
       ImportDeclaration(node) {
-        isLibraryFile ||= node.source.value === LIBRARY;
+        isLibraryFile ||=
+          node.source.value === LIBRARY ||
+          node.source.value === `${LIBRARY}/advanced`;
       },
       MemberExpression(node) {
         if (

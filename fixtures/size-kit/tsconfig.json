@@ -3,6 +3,7 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
+      "svelte-islands/advanced": ["../../src/lib/advanced.ts"],
       "svelte-islands/server": ["../../src/lib/server.ts"],
       "svelte-islands/shell": ["../../src/lib/shell.svelte.ts"],
       "svelte-islands": ["../../src/lib/index.ts"]

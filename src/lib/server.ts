@@ -1709,7 +1709,7 @@ async function gatherFor(
       console.warn(
         coded(
           "islands_fresh_failed",
-          `The server couldn't render ${page} for its fresh islands, so they show the page's own values. The server can't render a prerendered page again, so render the page on the server and cache it with cache-control instead.`,
+          `The server couldn't render ${page} for its fresh islands, so they show the page's own values. The server can't render a prerendered page again, so give each fresh island a reader in src/islands.server.ts, or render the page on the server and cache it with cache-control.`,
         ),
       ),
     );

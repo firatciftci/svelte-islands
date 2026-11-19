@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Island, load } from "svelte-islands";
+  import { Island } from "svelte-islands";
+  import { load } from "svelte-islands/advanced";
   import Rows from "#lib/rows.svelte";
 
   const { data } = $props();

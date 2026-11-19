@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
-  import { Island, load, type Part, unroll } from "svelte-islands";
+  import { Island, type Part } from "svelte-islands";
+  import { load, unroll } from "svelte-islands/advanced";
   import Coast from "#lib/components/Coast.svelte";
   import type { Harbor } from "#lib/harrow.js";
 

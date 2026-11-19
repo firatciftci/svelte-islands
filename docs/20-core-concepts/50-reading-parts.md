@@ -11,7 +11,7 @@ An `Island` is the usual way to read a part, but sometimes you need the value in
 
 ```svelte
 <script>
-  import { peek } from "svelte-islands";
+  import { peek } from "svelte-islands/advanced";
 
   let { data } = $props();
 
@@ -34,7 +34,7 @@ It's reactive, so a `$derived` that reads it updates when the data arrives. It d
 
 ```svelte
 <script>
-  import { load } from "svelte-islands";
+  import { load } from "svelte-islands/advanced";
 
   let { data } = $props();
 

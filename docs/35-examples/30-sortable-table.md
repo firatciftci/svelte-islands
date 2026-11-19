@@ -129,7 +129,8 @@ So the first sort downloads the orders with `load`, sorts them, and swaps every 
 <!--- file: src/routes/admin/orders/+page.svelte --->
 <script>
   import { SvelteSet } from "svelte/reactivity";
-  import { Island, load, unroll } from "svelte-islands";
+  import { Island } from "svelte-islands";
+  import { load, unroll } from "svelte-islands/advanced";
 
   const CHUNK = 100;
   const COLUMNS = [

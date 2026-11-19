@@ -3,12 +3,14 @@ import process from "node:process";
 import { run as check } from "./budget.js";
 import { run as init } from "./init.js";
 import { run as inspect } from "./inspect.js";
+import { run as migrate } from "./migrate.js";
 import { serve } from "./mcp.js";
 
 const USAGE = `Usage: svelte-islands <command>
 
 Commands:
   init [<directory>]   Sets up svelte-islands in a SvelteKit app
+  migrate [<dir>]      Moves a 1.x app to 2.0
   inspect <url>        Lists the islands on a page, with --json for scripts
   check <url>          Fails when a page is over its budget
   mcp                  Serves these tools to coding agents over MCP (stdio)
@@ -21,6 +23,11 @@ const [command, ...rest] = process.argv.slice(2);
 switch (command) {
   case "init": {
     process.exitCode = await init(rest);
+
+    break;
+  }
+  case "migrate": {
+    process.exitCode = await migrate(rest);
 
     break;
   }
