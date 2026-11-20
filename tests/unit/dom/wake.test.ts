@@ -118,7 +118,7 @@ async function asyncCard() {
   await mkdir(ASYNC, { recursive: true });
   for (const target of ["client", "server"] as const) {
     const write = async (name: string, source: string) => {
-      const { code } = compile(source.replace("TARGET", target), {
+      const { code } = compile(source.replace("TARGET", () => target), {
         filename: `${name}.svelte`,
         generate: target,
         experimental: { async: true },
