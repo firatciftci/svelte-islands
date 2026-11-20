@@ -23,6 +23,8 @@ const NAME_START = /[a-zA-Z]/u;
 
 const NAME_END = /[\s/>]/u;
 
+const TAG_NAME = /^[a-z][a-z\d-]*$/u;
+
 type Token =
   | { kind: "open"; tag: string; attributes: string; isSelfClosing: boolean }
   | { kind: "close"; tag: string }
@@ -85,6 +87,11 @@ function* tokens(html: string): Generator<Token> {
       nameEnd++;
     }
     const tag = html.slice(nameAt, nameEnd).toLowerCase();
+    if (!TAG_NAME.test(tag)) {
+      text += html.slice(at, end + 1);
+      at = end + 1;
+      continue;
+    }
     yield* flush();
     if (isClosing) {
       yield { kind: "close", tag };

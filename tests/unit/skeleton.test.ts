@@ -89,6 +89,12 @@ describe("skeletonize", () => {
     ).not.toThrow();
   });
 
+  it("reads a tag with a malformed name as text", () => {
+    const shaped = skeletonize(`<div class="box"><secret<h1>a</h1></div>`);
+    expect(shaped).not.toContain("secret");
+    expect(shaped).toMatch(/^<div class="box"/u);
+  });
+
   it("reads markup inside scripts and styles as text", () => {
     const tricky = skeletonize(
       `<section class="outer"><script>const html = "</section><p class='fake'>";</script><style>a::after { content: "</section>"; }</style><p class="real">text</p></section>`,
