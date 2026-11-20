@@ -7,6 +7,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build, createBuilder } from "vite";
+import type * as Inline from "#lib/inline.js";
 
 const INDEX = path.resolve("src/lib/index.ts");
 const KIT = path.resolve("fixtures/size-kit");
@@ -15,6 +16,7 @@ const LIMITS = {
   "every client export": 15.3,
   "Kit marginal, one island": 14.3,
   "setup per page": 2,
+  "inline scripts, at most": 1.5,
 };
 
 type Size = keyof typeof LIMITS;
@@ -173,6 +175,14 @@ report("Kit marginal, one island", islandRows - plain("/rows"));
 const plainHome = plain("/");
 const bare = await kit({ SIZE_ISLAND: "0", SIZE_PLUGIN: "0" });
 report("setup per page", plainHome - bare("/"));
+const { ROWS, STREAM, SWAP } = (await import(
+  pathToFileURL(path.resolve("src/lib/inline.ts")).href
+)) as typeof Inline;
+report(
+  "inline scripts, at most",
+  gzipped(SWAP) + gzipped(STREAM) + gzipped(ROWS),
+  `, of which ${String(gzipped(ROWS))} B sizes table skeletons`,
+);
 
 let whole = 0;
 for (const length of alone.modules.values()) {
