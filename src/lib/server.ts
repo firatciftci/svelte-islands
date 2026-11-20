@@ -1719,19 +1719,20 @@ async function capped(request: Request, limit: number) {
     return "";
   }
   const reader = request.body.getReader();
-  const chunks: Array<Uint8Array> = [];
+  const decoder = new TextDecoder();
+  let text = "";
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) {
-      return new Blob(chunks).text();
+      return text + decoder.decode();
     }
     size += value.byteLength;
     if (size > limit) {
       await reader.cancel();
       return null;
     }
-    chunks.push(value);
+    text += decoder.decode(value, { stream: true });
   }
 }
 

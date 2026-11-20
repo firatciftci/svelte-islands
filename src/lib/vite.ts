@@ -559,16 +559,17 @@ export function islands({
         }
         const file = own(id);
         const source = file == null ? null : modules.get(file);
-        return source == null
-          ? null
-          : {
-              code: source,
-              map: new MagicString(source).generateMap({
-                source: file,
-                includeContent: true,
-                hires: true,
-              }),
-            };
+        if (file == null || source == null) {
+          return null;
+        }
+        return {
+          code: source,
+          map: new MagicString(source).generateMap({
+            source: file,
+            includeContent: true,
+            hires: true,
+          }),
+        };
       },
       transform: {
         filter: {
