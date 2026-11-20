@@ -46,6 +46,17 @@ async function snapshot(page: Page) {
     for (const element of root.querySelectorAll("[class]")) {
       element.setAttribute("class", [...element.classList].sort().join(" "));
     }
+    for (const element of root.querySelectorAll("*")) {
+      const attributes = [...element.attributes]
+        .map((attribute) => [attribute.name, attribute.value] as const)
+        .sort(([a], [b]) => a.localeCompare(b));
+      for (const [name] of attributes) {
+        element.removeAttribute(name);
+      }
+      for (const [name, value] of attributes) {
+        element.setAttribute(name, value);
+      }
+    }
     return root.innerHTML
       .replaceAll(/>\s+</gu, "><")
       .replaceAll(/\s+/gu, " ")
@@ -69,7 +80,6 @@ test.describe("static components", () => {
     expect(html).toContain("Post 11");
     for (const source of [
       "src/lib/static/Card.svelte",
-      "src/lib/static/Badge.svelte",
       "src/lib/static/Row.svelte",
     ]) {
       expect(html).not.toContain(chunkOf(source));

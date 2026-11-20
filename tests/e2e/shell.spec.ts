@@ -110,6 +110,7 @@ test.describe("pages with csr = false", () => {
   test("in dev, the page's script runs the same way", async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${DEV}/shell/function`);
+    await page.waitForLoadState("networkidle");
     await page.getByTestId("function-add").click();
     await expect(page.getByTestId("function-total")).toHaveText(
       "300 of 300 at /shell/function",
@@ -139,6 +140,7 @@ test.describe("pages with csr = false", () => {
   test("in dev, islands boot the same way", async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${DEV}${seeded("/shell")}`);
+    await page.waitForLoadState("networkidle");
     await page.getByTestId("shell-bump").click();
     await expect(page.getByTestId("shell-bump")).toHaveText("bump 6");
     await expect(page.getByTestId("tone")).toHaveText("labeled warm secret");

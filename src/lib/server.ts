@@ -891,6 +891,7 @@ function adopt(
     };
   })();
   if (module != null) {
+    const page = island.page?.() ?? null;
     track(event.locals).shells.push({
       part: origin,
       key,
@@ -905,7 +906,7 @@ function adopt(
       prefetch: island.prefetch,
       scope: island.scope,
       context: island.context,
-      page: island.page,
+      page: page == null ? null : () => page,
     });
   }
   return { ...made, html: wrap(island, made, made.html) };

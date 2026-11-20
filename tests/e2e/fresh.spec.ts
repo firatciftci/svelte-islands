@@ -134,7 +134,9 @@ test.describe("fresh islands with a reader", () => {
     );
     await page.goto("/fresh/reader");
     const response = await answered;
-    expect(response.url()).toContain("t=");
+    expect(response.request().method()).toBe("POST");
+    expect(response.url()).not.toContain("t=");
+    expect(response.request().postData()).toContain('"t":[');
     await expect(page.getByTestId("visitor-name")).toHaveText(
       `Welcome back, ${name}`,
     );

@@ -6,7 +6,8 @@ import type {
   Rollup,
 } from "vite";
 import { VERSION } from "@sveltejs/kit";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import MagicString from "magic-string";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -207,6 +208,7 @@ export function islands({
 } = {}): Array<Plugin> {
   const modules = new Map<string, string>();
   const pages = new Map<string, string>();
+  const freshIslands = new Map<string, string>();
   const bodies = new Map<string, string>();
   const scriptPages = new Map<string, string>();
   const scripts = new Map<string, string>();
@@ -346,9 +348,31 @@ export function islands({
     return JSON.stringify({ inline, prefix: `${kit.base}/_parts/` });
   }
 
+  function freshSources() {
+    const found: Array<string> = [];
+    for (const file of readdirSync(kit.src, { recursive: true, withFileTypes: true })) {
+      const full = path.join(file.parentPath, file.name);
+      if (
+        file.isFile() &&
+        file.name.endsWith(".svelte") &&
+        !full.split(path.sep).includes("node_modules") &&
+        readFileSync(full, "utf8").includes("fresh")
+      ) {
+        found.push(full);
+      }
+    }
+    return found;
+  }
+
   function serverSource() {
     const app = entry(path.join(kit.src, "islands.server"));
+    const fresh = [...freshIslands]
+      .map(([id, file]) => `${JSON.stringify(id)}: () => import(${JSON.stringify(file)})`)
+      .join(", ");
     return [
+      ...(fresh === ""
+        ? []
+        : [`import { registerFresh } from "svelte-islands/server";`, `registerFresh({ ${fresh} });`]),
       `import { sequence } from "@sveltejs/kit/hooks";`,
       `import { islandsHandle } from "svelte-islands/server";`,
       `import { islandsTransport } from "svelte-islands";`,
@@ -498,6 +522,11 @@ export function islands({
           return bootSource();
         }
         if (bare === SERVER_ID) {
+          if (!isServe) {
+            for (const file of freshSources()) {
+              await this.load({ id: file });
+            }
+          }
           return serverSource();
         }
         if (bare === CLIENT_ID) {
@@ -529,7 +558,17 @@ export function islands({
             : `export { default } from ${JSON.stringify(file)};`;
         }
         const file = own(id);
-        return file == null ? null : (modules.get(file) ?? null);
+        const source = file == null ? null : modules.get(file);
+        return source == null
+          ? null
+          : {
+              code: source,
+              map: new MagicString(source).generateMap({
+                source: file,
+                includeContent: true,
+                hires: true,
+              }),
+            };
       },
       transform: {
         filter: {
@@ -604,6 +643,7 @@ export function islands({
               pages.set(made.id, id);
               if (made.file !== "") {
                 modules.set(made.file, made.source);
+                freshIslands.set(made.id, made.file);
               }
             } else {
               modules.set(made.file, made.source);

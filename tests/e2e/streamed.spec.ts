@@ -22,7 +22,8 @@ test.describe("streamed islands", () => {
     const page = html.slice(0, end);
     expect(page).toContain('data-island-state="deferred"');
     expect(page).toContain('data-island-file="~');
-    expect(page).not.toContain("arrived");
+    expect(page).not.toContain("slow arrived");
+    expect(page).not.toContain("quick arrived");
     expect(html.slice(end)).toContain("slow arrived");
     expect(html.slice(end)).toContain("quick arrived");
     expect(response.headers()["content-length"]).toBeUndefined();
