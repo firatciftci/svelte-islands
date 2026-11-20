@@ -60,6 +60,8 @@ This component fails the test, because it has state and a handler. The plugin le
 <button onclick={() => (count += 1)}>Clicked {count} times</button>
 ```
 
+The check can't see what a plain function returns, so a component that calls `Date.now()`, `Math.random()`, or a helper that reads `localStorage` still counts as static. On the first load, such a component keeps what the server rendered, even where the browser would have computed something else, until its props change. If a component has to show a value that only the browser knows, give it `$state` or read the value in an `$effect`. Either way, it is an ordinary component.
+
 Two kinds of file are never static themselves: a page or layout, and a component in `node_modules`. A page can still use static components, and those components are checked as usual. A component that renders a non-static component isn't static either, so one non-static component deep in a tree makes every component above it non-static too.
 
 ## What the plugin does with each use
