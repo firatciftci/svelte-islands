@@ -28,7 +28,7 @@
     if (pending.length > 0) {
       idle(() => {
         for (const [id, load] of pending) {
-          void fetchStatic(id, load);
+          fetchStatic(id, load).catch(() => {});
         }
       });
     }

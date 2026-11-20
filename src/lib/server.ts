@@ -31,7 +31,7 @@ import {
   transportClaims,
   usePacker,
 } from "./part.js";
-import { gate, REBUILD_DEFAULTS, rebuilds } from "./rebuild.js";
+import { deadline, gate, REBUILD_DEFAULTS, rebuilds } from "./rebuild.js";
 import {
   fallback,
   needsOf,
@@ -159,6 +159,7 @@ trackReadsWith(() => streamReads.getStore());
 const warned = new Set<string>();
 const WARNINGS = 256;
 const PAGES = 4096;
+const VIEWS = 256;
 const freshPages = new Set<string>();
 const barren = new Map<string, number>();
 const squeezed = new Map<
@@ -382,6 +383,7 @@ function outlined(identity: string, html: () => string | null, view?: string) {
   if (view != null) {
     if (made === "") {
       hollow.set(view, { count: (seen?.count ?? 0) + 1, at: Date.now() });
+      bound(hollow, PAGES);
     } else {
       hollow.delete(view);
     }
@@ -438,7 +440,9 @@ function learn(name: string, key: string, html: () => string | null) {
     return found?.html ?? null;
   }
   const isNew = known.size === 0;
+  known.delete(key);
   known.set(key, { html: shaped, at: Date.now() });
+  bound(known, VIEWS);
   if (found?.html !== shaped) {
     write(`skeletons:${name}`, JSON.stringify(flatten(known)), current());
   }
@@ -1696,9 +1700,12 @@ async function gatherFresh(target: URL, event: RequestEvent) {
       headers.set("accept-language", language);
     }
     config.prepare({ url: target, headers }, event);
-    const response = await event.fetch(target, { headers });
-    await response.arrayBuffer();
-    return { status: response.status, found };
+    const run = async () => {
+      const response = await event.fetch(target, { headers });
+      await response.arrayBuffer();
+      return response.status;
+    };
+    return { status: await deadline(run(), limits().timeout), found };
   } catch {
     return { status: 502, found };
   } finally {
@@ -1850,9 +1857,17 @@ async function freshen(event: RequestEvent) {
   if (asked == null || target == null) {
     return privately(404);
   }
-  const alone = await renderAlone(asked.tokens, event, target);
-  if (alone != null) {
-    return privately(200, serialize(alone, true));
+  if (asked.tokens.length > 0) {
+    const alone = await deadline(
+      renderAlone(asked.tokens, event, target),
+      limits().timeout,
+    ).catch(() => undefined);
+    if (alone === undefined) {
+      return privately(502);
+    }
+    if (alone != null) {
+      return privately(200, serialize(alone, true));
+    }
   }
   const page = target.pathname;
   return tracedAsync(

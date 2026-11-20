@@ -897,6 +897,24 @@ describe("pages without SvelteKit's client", () => {
     }));
   }
 
+  it("keeps at most 256 skeletons for one part, dropping the oldest", async () => {
+    const { held, store } = memoryStore();
+    const handler = server.islandsHandle({ store });
+    await page(handler, `<html><body>${KIT}</body></html>`, () => {
+      for (let index = 0; index < 300; index++) {
+        part.scope()?.skeleton("row", `row:${index}`, () => `<p>row ${index}</p>`);
+      }
+    });
+    await vi.waitFor(() => {
+      expect(held.get("skeletons:row")).toContain("row:299");
+    });
+    const kept = Object.keys(
+      JSON.parse(held.get("skeletons:row") ?? "{}") as Record<string, string>,
+    );
+    expect(kept).toHaveLength(256);
+    expect(kept).not.toContain("row:0");
+  });
+
   it("gives each island of one part its own id prefix", async () => {
     const prefixes: Array<string> = [];
     vi.doMock("svelte/server", async (original) => {
@@ -1288,6 +1306,15 @@ describe("pages without SvelteKit's client", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("give up on a page that takes too long to render, and free its turn", async () => {
+    const handler = server.islandsHandle({
+      rebuild: { concurrency: 1, queue: 0, timeout: 5 },
+    });
+    const stuck = vi.fn(async () => new Promise<Response>(() => {}));
+    expect((await askFresh(handler, "/slow", stuck)).status).toBe(502);
+    expect((await askFresh(handler, "/about", freshRender(0))).status).toBe(200);
+  });
+
   it("keep answering a page that has fresh islands, even when the queue is full", async () => {
     const handler = server.islandsHandle({ rebuild: { concurrency: 1, queue: 0 } });
     const cart = freshRender(1);
@@ -1475,6 +1502,22 @@ describe("fresh islands with a reader", () => {
     expect(renders.count).toBe(1);
     expect(found?.map((island) => island.key)).toStrictEqual(["cart-0"]);
     expect(found?.[0]?.html).toContain("Cart: 3 items");
+  });
+
+  it("gives up on a reader that takes too long", async () => {
+    const cart = server.reader(
+      async () => new Promise<{ items: number }>(() => {}),
+    );
+    const handler = server.islandsHandle({
+      key: "test",
+      readers: { cart },
+      rebuild: { timeout: 5 },
+    });
+    counted();
+    const tokens = await tokensFrom(cart);
+    const { response, isWholePage } = await ask(handler, tokens);
+    expect(response.status).toBe(502);
+    expect(isWholePage).toBe(true);
   });
 
   it("runs a reader once for every island that uses it", async () => {
