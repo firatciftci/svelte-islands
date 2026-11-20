@@ -1,6 +1,5 @@
 import type { Component } from "svelte";
 import { mount } from "svelte";
-import { SvelteMap, SvelteURL } from "svelte/reactivity";
 import type { PageState, Part, Shell, Strategy } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
 import { deserialize } from "./part.js";
@@ -50,7 +49,8 @@ export const page = $state<{
   data: {},
   form: null,
   params: {},
-  url: new SvelteURL("http://localhost/"),
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  url: new URL("http://localhost/"),
   status: 200,
   route: { id: null },
   error: null,
@@ -203,7 +203,8 @@ async function run(
   context.set(
     EXPOSE,
     (values: Record<string, unknown>, contexts: Map<unknown, unknown>) => {
-      const own = new SvelteMap(contexts);
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity
+      const own = new Map(contexts);
       own.delete(EXPOSE);
       live = { values, contexts: own };
     },

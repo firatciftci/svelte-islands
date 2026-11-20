@@ -6,8 +6,10 @@
   type Load = () => Promise<{ default: Component<Props> }>;
 
   const loaded = new SvelteMap<string, Component<Props>>();
-  const loading = new SvelteMap<string, Promise<void>>();
-  const queued = new SvelteMap<string, Load>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const loading = new Map<string, Promise<void>>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const queued = new Map<string, Load>();
   const claims = { expected: -1, claimed: 0, isOpen: true };
 
   function idle(run: () => void) {
