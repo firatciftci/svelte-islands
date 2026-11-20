@@ -23,12 +23,8 @@ export type Before = {
 
 export const fits = new Map<string, Fit>();
 const queued = new Map<HTMLElement, string>();
-const state = {
-  isRead: false,
-  frame: 0,
-  sheets: -1,
-  classes: new Set<string>(),
-};
+const sheetClasses = new WeakMap<CSSStyleSheet, Set<string>>();
+const state = { isRead: false, frame: 0 };
 
 export function boxes(element: Element): Array<Element> {
   return getComputedStyle(element).display === "contents"
@@ -250,16 +246,14 @@ function collect(rules: Iterable<unknown>, into: Set<string>) {
   }
 }
 
-function scoped() {
-  if (state.sheets !== document.styleSheets.length) {
-    state.sheets = document.styleSheets.length;
-    const into = new Set<string>();
-    for (const sheet of document.styleSheets) {
-      collect(rulesOf(sheet), into);
-    }
-    state.classes = into;
+function classesOf(sheet: CSSStyleSheet) {
+  let found = sheetClasses.get(sheet);
+  if (found == null) {
+    found = new Set();
+    collect(rulesOf(sheet), found);
+    sheetClasses.set(sheet, found);
   }
-  return state.classes;
+  return found;
 }
 
 export function isCurrent(html: string) {
@@ -267,6 +261,6 @@ export function isCurrent(html: string) {
   if (used == null) {
     return true;
   }
-  const known = scoped();
-  return used.every((name) => known.has(name));
+  const sheets = [...document.styleSheets].map((sheet) => classesOf(sheet));
+  return used.every((name) => sheets.some((found) => found.has(name)));
 }

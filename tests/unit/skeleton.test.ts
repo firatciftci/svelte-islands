@@ -35,6 +35,20 @@ describe("skeletonize", () => {
     ["a data URL", `<div style="--pic:url(data:a;b:${secret})">x</div>`],
     ["a quoted value", `<div style="--name:'${secret}'">x</div>`],
     ["a quoted semicolon", `<div style='--name:"a;b:${secret}"'>x</div>`],
+    [
+      "a word in a custom property",
+      `<div style="--who: ${secret} Smith">x</div>`,
+    ],
+    ["a font family", `<p style="font-family: ${secret}, serif">x</p>`],
+    ["a word where a size goes", `<p style="inline-size: ${secret}">x</p>`],
+    ["a word after a number", `<p style="--n: 12${secret}">x</p>`],
+    [
+      "an unclosed URL",
+      `<div style="--avatar: url(https://example.test/${secret}">x</div>`,
+    ],
+    ["an unclosed quote", `<div style="--x: '${secret}">x</div>`],
+    ["an escaped word", String.raw`<div style="--x: \61 ${secret}">x</div>`],
+    ["an animation name", `<div style="animation: ${secret} 1s">x</div>`],
     ["svg text", `<svg viewBox="0 0 1 1"><text>${secret}</text></svg>`],
     ["svg title", `<svg viewBox="0 0 1 1"><title>${secret}</title></svg>`],
     ["a data attribute's name", `<div data-qzsecret="">x</div>`],
@@ -66,6 +80,22 @@ describe("skeletonize", () => {
     expect(shaped).toContain("inline-size:40%");
     expect(shaped).toContain("--bar:42%");
     expect(shaped).not.toContain("url(");
+  });
+
+  it("keeps lengths, layout keywords, and the functions that combine them", () => {
+    const style = [
+      "display:grid",
+      "grid-template-columns:repeat(auto-fill, minmax(10rem, 1fr))",
+      "margin:-0.5em auto",
+      "font:bold 16px/1.5 system-ui, sans-serif",
+      "inline-size:calc(100% - var(--gutter) * 2)",
+      "--cols:3",
+      "aspect-ratio:16 / 9",
+      "max-block-size:50dvh",
+    ].join(";");
+    expect(skeletonize(`<div style="${style}">x</div>`)).toContain(
+      `style="${style}"`,
+    );
   });
 
   it("gives nothing for empty markup", () => {

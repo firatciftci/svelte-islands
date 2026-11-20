@@ -959,6 +959,34 @@ describe("pages without SvelteKit's client", () => {
     });
   });
 
+  it("learns nothing from a render that read a private part", async () => {
+    const { held, store } = memoryStore();
+    const handler = server.islandsHandle({ store });
+    const { peek } = await import("#lib/runtime.js");
+    await page(handler, `<html><body>${KIT}</body></html>`, () => {
+      const secret = server.part(
+        "account",
+        { name: "Alice" },
+        { private: true },
+      );
+      const scope = part.scope();
+      scope?.skeleton(
+        "account",
+        "account",
+        () => {
+          peek(secret);
+          return "<p>Alice</p>";
+        },
+        null,
+      );
+      scope?.skeleton("row", "row", () => SMALL, 1500);
+    });
+    await vi.waitFor(() => {
+      expect(held.get("skeletons:row")).toBeDefined();
+    });
+    expect(held.get("skeletons:account")).toBeUndefined();
+  });
+
   it("borrows the skeleton of the nearest size when it can't draw one", async () => {
     const handler = server.islandsHandle();
     const found: Array<unknown> = [];

@@ -1163,7 +1163,15 @@ provide(() => {
       render(Frame, { props: { body, value }, context, idPrefix: prefix }).body,
     skeleton: (name, key, html, bytes) => {
       void recall(name);
-      return learn(name, key, html, bytes);
+      return learn(
+        name,
+        key,
+        () => {
+          const { result, reads } = reading(html);
+          return reads.values().some((read) => read.isPrivate) ? null : result;
+        },
+        bytes,
+      );
     },
     shape: (name) => {
       void recall(name);

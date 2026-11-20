@@ -100,7 +100,7 @@ The skeleton was a different height from the content. From the second visit on, 
 - set `reserve` on the `Island`, `Await`, or `Pending` to reserve height while no skeleton has been learned yet
 - give a wrapper around the island a `min-block-size` close to the content's height
 
-If it still jumps on later visits, the content probably changes a lot from one visit to the next. The remembered difference settles between the heights it has seen, so a list of 20 items on one visit and 35 on the next moves in either direction. Parts more than twice as big get a skeleton of their own, though, so the jump only happens when the two sizes are within a factor of two.
+If it still jumps on later visits, the content probably changes a lot from one visit to the next. The remembered difference falls between the heights it has seen, so a list of 20 items on one visit and 35 on the next moves in either direction. Sizes in different powers of two get a skeleton of their own, though, so the jump only happens when both sizes fall in the same range, within a factor of two of each other.
 
 The `reveal` event from [`observe`](../50-tooling/40-measuring.md) reports the height before and after, so you can measure this for real visitors.
 
@@ -139,7 +139,7 @@ The island "products" uses as="tbody", which needs its rows in the page. Use ren
 
 The id is inside a deferred or client-only island, and that island's HTML is not in the page yet.
 
-The [outline](../20-core-concepts/20-islands.md#screen-readers) keeps only headings that have ids, inside the named regions that hold them, so you should put any other id on an element outside the island.
+The [outline](../20-core-concepts/20-islands.md#screen-readers) keeps only headings and their ids, inside the named regions that hold them, so you should put any other id on an element outside the island.
 
 If the id is inside an `Await`, its content had not arrived when the browser looked for the id. `Await` scrolls to the hash once the content renders, unless the reader has already scrolled. On back and forward navigation, SvelteKit restores the scroll position before streamed content arrives, so you should keep the skeleton's height close to the content's height with `reserve`.
 

@@ -418,9 +418,39 @@ const PAINT = /color|background|fill|stroke|shadow|outline|border-image/u;
 const PAINTED =
   /#[\da-f]{3,8}\b|\b(?:rgb|hsl|oklch|oklab|lab|lch|color-mix)\(|var\(--(?:party|color|tint|swatch|hue)/iu;
 
-const OPAQUE = /url\([^)]*\)|"[^"]*"|'[^']*'/giu;
+const MOTION = /^(?:transition|animation|will-change|content|quotes|counter)/u;
 
-const OPAQUE_MARK = "\0";
+const PROPERTY = /^-{0,2}[a-z][a-z\d-]*$/u;
+
+const STYLE_CHARACTERS = /^[\w\s%.,()/*+!-]*$/u;
+
+const MEASURE =
+  /(?<![\w-])[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?(?:px|r?em|r?lh|ex|ch|cap|ic|[dls]?v(?:[bhiw]|min|max)|cq(?:[bhiw]|min|max)|fr|deg|g?rad|turn|m?s|dp(?:i|cm|px)|cm|mm|in|pt|pc|[%qx])?(?![\w-])/giu;
+
+const STYLE_WORD = /-{0,2}[a-z_][\w-]*/giu;
+
+const STYLE_WORDS = new Set(
+  [
+    "auto none normal inherit initial unset revert revert-layer important",
+    "block inline flex grid contents flow-root inline-block inline-flex inline-grid list-item",
+    "table table-row table-cell table-caption table-column table-row-group table-header-group table-footer-group",
+    "static relative absolute fixed sticky visible hidden clip scroll",
+    "row column row-reverse column-reverse wrap nowrap wrap-reverse dense span subgrid masonry",
+    "start end center stretch baseline left right top bottom middle self-start self-end",
+    "flex-start flex-end space-between space-around space-evenly safe unsafe first last",
+    "border-box content-box padding-box min-content max-content fit-content stable both-edges",
+    "repeat minmax auto-fill auto-fit calc min max clamp var env round mod rem abs sign",
+    "bold bolder lighter italic oblique small-caps uppercase lowercase capitalize",
+    "xx-small x-small small medium large x-large xx-large smaller larger thin thick",
+    "pre pre-wrap pre-line break-spaces break-word break-all keep-all anywhere ellipsis balance pretty",
+    "ltr rtl horizontal-tb vertical-rl vertical-lr sideways-rl sideways-lr upright mixed",
+    "solid dashed dotted double groove ridge inset outset collapse separate",
+    "cover contain fill scale-down",
+    "serif sans-serif monospace cursive fantasy system-ui ui-serif ui-sans-serif ui-monospace ui-rounded math emoji",
+  ]
+    .join(" ")
+    .split(" "),
+);
 
 const LIMITS = [12, 6, 3, 1];
 
@@ -571,21 +601,33 @@ function parse(html: string) {
   return root;
 }
 
+function isLayoutValue(value: string) {
+  return (
+    STYLE_CHARACTERS.test(value) &&
+    (value.replaceAll(MEASURE, " ").match(STYLE_WORD) ?? []).every(
+      (word) => word.startsWith("--") || STYLE_WORDS.has(word.toLowerCase()),
+    )
+  );
+}
+
 function restyle(style: string) {
   return style
-    .replaceAll(OPAQUE, () => OPAQUE_MARK)
     .split(";")
     .map((declaration) => declaration.trim())
     .filter((declaration) => {
       const at = declaration.indexOf(":");
-      if (at <= 0 || declaration.includes(OPAQUE_MARK)) {
+      if (at <= 0) {
         return false;
       }
       const property = declaration.slice(0, at).trim().toLowerCase();
       const value = declaration.slice(at + 1);
-      return property.startsWith("--")
-        ? !PAINTED.test(value)
-        : !PAINT.test(property);
+      return (
+        PROPERTY.test(property) &&
+        isLayoutValue(value) &&
+        (property.startsWith("--")
+          ? !PAINTED.test(value)
+          : !PAINT.test(property) && !MOTION.test(property))
+      );
     })
     .join(";");
 }

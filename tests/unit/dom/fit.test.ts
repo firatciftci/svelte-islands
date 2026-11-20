@@ -390,4 +390,13 @@ describe("isCurrent", () => {
     sheet(".svelte-1ate1y { color: red }");
     expect(fit.isCurrent('<div class="svelte-1ate1y"></div>')).toBe(true);
   });
+
+  it("sees one route's styles swapped for another's", async () => {
+    const fit = await fresh();
+    sheet(".a.svelte-r0utea {}");
+    expect(fit.isCurrent('<div class="svelte-r0uteb"></div>')).toBe(false);
+    document.head.replaceChildren();
+    sheet(".b.svelte-r0uteb {}");
+    expect(fit.isCurrent('<div class="svelte-r0uteb"></div>')).toBe(true);
+  });
 });

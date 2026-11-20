@@ -132,7 +132,7 @@ If the comments usually sit below a long post, you can keep their HTML out of th
 
 Your page then holds a [skeleton](../20-core-concepts/40-skeletons.md) learned from earlier renders of the list, and the HTML arrives as the reader scrolls toward it.
 
-This has a trade-off: the comments are not in the first response, so a crawler that does not run JavaScript will not see them. The [outline](../20-core-concepts/20-islands.md#screen-readers) keeps only headings with ids, and comments rarely have any. If you want your comments indexed, leave out `render="deferred"`.
+This has a trade-off: the comments are not in the first response, so a crawler that does not run JavaScript will not see them. The [outline](../20-core-concepts/20-islands.md#screen-readers) keeps only headings, and comments rarely have any. If you want your comments indexed, leave out `render="deferred"`.
 
 A thread with thousands of comments has a second problem: it takes a while to hydrate once someone touches it. [`unroll`](../30-long-content/10-long-lists.md) renders the list a piece at a time, and it works inside an island.
 

@@ -27,7 +27,7 @@ Your classes stay, so the skeleton is laid out by the same CSS as the real thing
 
 A skeleton keeps what decides the layout, and nothing that could identify the content:
 
-- your classes and inline sizes, without any `url()` or quoted string
+- your classes, and the parts of an inline style made only of lengths, numbers, `--custom` names, and CSS keywords (a declaration holding anything else, such as a name, a `url()`, or a quoted string, is left out)
 - text, as filler of the same length (wide characters such as Chinese, Japanese, and Korean count twice, and the filler stops at 600 characters)
 - images, pictures, videos, and iframes, as blocks with the width and aspect ratio their `width` and `height` gave them
 - `<svg>` and `<canvas>`, as empty elements of the same size, so an icon stays on its line
@@ -41,7 +41,7 @@ A state attribute is kept only when both its name and its value come from a fixe
 
 The server turns each island's rendered HTML into a skeleton, and the browser does the same from the live DOM, saving what it learns in `localStorage`.
 
-A skeleton is kept per part name, [view](50-reading-parts.md#views), and size, which is why you should [keep your names stable](10-parts.md#names). Parts within a doubling of each other's size share a skeleton, so a 12-row table and a 300-row table under one name each get their own. When there's no skeleton for a part's size yet, the nearest one stands in.
+A skeleton is kept for each part name, [view](50-reading-parts.md#views), and size, which is why you should [keep your names stable](10-parts.md#names). Sizes are grouped by powers of two (1 to 2 KB, 2 to 4 KB, and so on), so a 12-row table and a 300-row table under one name each get their own skeleton. When there's no skeleton for a part's size yet, the nearest one stands in.
 
 A page's HTML holds only the skeletons it shows right away. The browser fetches the rest from `/_parts/skeletons.json` when it is idle, so that a client-side navigation can show them.
 
@@ -73,7 +73,7 @@ On the very first visit there's nothing to go on, so the island shows a plain pl
 
 ## Long content
 
-Skeletons have to fit in your page, so each one stays under 12 KB. To do that, a skeleton keeps only the first few of a run of repeated elements.
+Skeletons have to fit in your page, so each one aims to stay under 12 KB. To do that, a skeleton keeps only the first few of a run of repeated elements, and then fewer, down to one of each. If one of each still comes to more than 12 KB, the skeleton can take up to 24 KB, and past that the island shows a plain placeholder instead.
 
 Table rows are the exception: the rows a skeleton leaves out become one spacer row that holds their height. Before the skeleton is first painted, the browser measures the rows it does show, from the top of the first to the top of the last so that `border-spacing` counts too, and gives the spacer that much room per row. Once the real table has loaded, it uses the real rows instead, since real text can wrap where filler doesn't. If you'd rather give the height of a row yourself, set `--island-item` on a wrapper, and your value wins over the measured one:
 
@@ -139,4 +139,4 @@ If a `Pending` gets replaced by content it doesn't wrap (a map in another branch
 
 Skeletons remove text, attribute values, images, and URLs, but they keep the class names, layout, and state attributes of what they were learned from.
 
-If even that structure is sensitive, mark the [part as private](../60-best-practices/10-private-data.md), or use `<Await private>`. The server learns no skeleton from it, so nothing from it reaches the shared skeleton file that every visitor downloads. The visitor's own browser still saves one in `localStorage` for their next visit, and no one else receives that copy.
+If even that structure is sensitive, mark the [part as private](../60-best-practices/10-private-data.md), or use `<Await private>`. The server learns no skeleton from it, so nothing from it reaches the shared skeleton file that every visitor downloads. The same goes for any island or `Await` whose content reads a private part. The visitor's own browser still saves one in `localStorage` for their next visit, and no one else receives that copy.

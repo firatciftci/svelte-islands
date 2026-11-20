@@ -108,7 +108,43 @@ const TAGS = [
 ];
 const HEADINGS = ["h1", "h2", "h3"];
 
+const styled = fc
+  .tuple(
+    fc.constantFrom(
+      "inline-size",
+      "--who",
+      "font",
+      "grid-template-columns",
+      "margin",
+      "animation",
+    ),
+    fc.array(
+      fc.constantFrom(
+        "12px",
+        "-0.5em",
+        "auto",
+        "1fr",
+        "calc(",
+        "minmax(",
+        ")",
+        "/",
+        ",",
+        "var(--gap)",
+        WORD_SECRET,
+        `12${WORD_SECRET}`,
+        `${WORD_SECRET}-x`,
+        `'${WORD_SECRET}`,
+        `url(/${WORD_SECRET}`,
+        String.raw`\61${WORD_SECRET}`,
+        `#${WORD_SECRET}`,
+      ),
+      { minLength: 1, maxLength: 6 },
+    ),
+  )
+  .map(([property, words]) => ` style="${property}:${words.join(" ")}"`);
+
 const attribute = fc.oneof(
+  styled,
   fc.constant(` title="${SECRET}"`),
   fc.constant(` class="box"`),
   fc.constant(` style="inline-size:40%;background:url(/${SECRET}.png)"`),

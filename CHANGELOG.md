@@ -33,6 +33,8 @@ Run `npx svelte-islands migrate` in your app. It moves the store and the other o
 
 - `init` no longer prints `unchanged` for a file it didn't write, and `migrate` doesn't add a second `islands()` to a Vite config that already imports one from elsewhere
 - a skeleton no longer copies text out of markup like `<secret<h1>` from `{@html}`, which it read as an element named `secret<h1`
+- a skeleton keeps only the inline style declarations made of lengths, numbers, `--custom` names, and CSS keywords, so a value such as `style:--label={user.name}` or `font-family` no longer reaches the skeleton file that every visitor downloads
+- an `Await` whose content reads from a private part no longer makes the server save a skeleton, as islands already didn't
 
 ## 1.1.0
 

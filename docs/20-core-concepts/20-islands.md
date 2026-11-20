@@ -105,13 +105,13 @@ All of this describes a first page load. When someone navigates to your page fro
 
 ## Screen readers
 
-Screen readers can reach an island before it loads. A deferred or client-only island puts a visually hidden _outline_ in your page, built from the server's rendering: its headings with their ids, inside the named regions that hold them.
+Screen readers can reach an island before it loads. A deferred or client-only island puts a visually hidden _outline_ in your page, built from the server's rendering: its headings, with their ids if they have any, inside the named regions that hold them.
 
 The real content replaces the outline when it arrives.
 
 The server caches each outline by part, view, and [`vary`](../40-build-and-deploy/10-node-servers.md#vary) value, so a client-only island does not render on every request. If a view renders three times with no headings (as a map would), the server stops rendering it as an outline for ten minutes.
 
-Since only headings with ids survive in the outline, a link to any other id inside a deferred island finds nothing. You should put that id on an element outside the island.
+Since headings are the only elements in the outline, a link to any other id inside a deferred island finds nothing. You should put that id on an element outside the island.
 
 ## When a part can't be loaded
 

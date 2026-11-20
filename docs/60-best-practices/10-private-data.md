@@ -53,7 +53,7 @@ The page's HTML stays the same for everyone, so it can be cached. The per-visito
 
 ## `Await`
 
-For content that comes from an `<Await>` (not a part), set `<Await private>` so the server does not learn a skeleton from it. The visitor's browser still saves that skeleton for later navigations; see Skeletons below.
+For content that comes from an `<Await>` (not a part), set `<Await private>` so the server does not learn a skeleton from it. An `Await` that reads from a private part already learns nothing, even without `private`, so you only need it for content that's sensitive on its own. The visitor's browser still saves that skeleton for later navigations; see Skeletons below.
 
 ## Skeletons
 
