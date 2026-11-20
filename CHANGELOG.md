@@ -25,7 +25,7 @@ Run `npx svelte-islands migrate` in your app. It moves the store and the other o
 
 ### Fixed
 
-- `init` no longer prints `unchanged` for a file it didn't write, and neither `init` nor `migrate` adds a second `islands()` to a Vite config that already imports one from elsewhere
+- `init` no longer prints `unchanged` for a file it didn't write, and `migrate` doesn't add a second `islands()` to a Vite config that already imports one from elsewhere
 
 ## 1.1.0
 
@@ -59,6 +59,9 @@ Run `npx svelte-islands migrate` in your app. It moves the store and the other o
 - the browser learns an island's skeleton in a fraction of the time on long pages, because it stops drawing a skeleton as soon as it's too big to keep, instead of finishing it four times and throwing every copy away
 - `part()` no longer serves an old copy of an object your app changed and passed in again; it cached each value's serialized form by object identity, so a module-level array kept its first version after an action pushed to it
 - the server spends less time per page serializing parts: it reuses the serialized form of the same content across requests, and an inline part is no longer serialized twice (on a product page with a shell, server time per request fell from about 205 µs to 126 µs)
+- `serveParts` from `svelte-islands/sw` no longer caches the answers to fresh islands' requests; it cached them by path, so a service worker could hand one visitor's fresh values to the next visit, even to a different visitor
+- two islands of the same part on one page now get different id prefixes, so `$props.id()` inside them no longer hands both the same ids
+- `init` finds `sveltekit()` in the Vite config with a parser, so a parenthesis inside a string or comment no longer makes it write `islands()` in the wrong place, and it leaves a config alone that already calls an `islands()` imported from somewhere else
 
 ## 1.0.1
 
