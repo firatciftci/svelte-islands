@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
-import { parse as parseSvelte } from "svelte/compiler";
+import { type AST, parse as parseSvelte } from "svelte/compiler";
 import { children, type Node, nodesOf } from "./extract.js";
 
 const USAGE = `Usage: svelte-islands init [<directory>] [--store redis|r2|none]
@@ -36,7 +36,7 @@ const TERMINAL: Output = {
 const OPEN = '<script lang="ts">';
 
 function callsIn(text: string, name: string) {
-  let root: ReturnType<typeof parseSvelte>;
+  let root: AST.Root;
   try {
     root = parseSvelte(`${OPEN}${text}</script>`, { modern: true });
   } catch {
@@ -52,7 +52,8 @@ function callsIn(text: string, name: string) {
       visit(child);
     }
   };
-  for (const statement of nodesOf(root.instance?.content.body ?? [])) {
+  const statements = nodesOf(root.instance?.content.body ?? []);
+  for (const statement of statements) {
     visit(statement);
   }
   return found;

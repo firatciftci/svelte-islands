@@ -5,6 +5,7 @@ import { createRawSnippet } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PartModule from "#lib/part.js";
 import type * as ServerModule from "#lib/server.js";
+import type * as SvelteServer from "svelte/server";
 import type { Store } from "#lib/server.js";
 
 function raw(html: string): Snippet<[never]> {
@@ -899,15 +900,19 @@ describe("pages without SvelteKit's client", () => {
   it("gives each island of one part its own id prefix", async () => {
     const prefixes: Array<string> = [];
     vi.doMock("svelte/server", async (original) => {
-      const actual = await original<typeof import("svelte/server")>();
+      const actual = await original<typeof SvelteServer>();
+      const render = actual.render as (
+        component: unknown,
+        options?: { idPrefix?: string },
+      ) => ReturnType<typeof actual.render>;
       return {
         ...actual,
-        render: ((component, options) => {
+        render: (component: unknown, options?: { idPrefix?: string }) => {
           if (typeof options?.idPrefix === "string") {
             prefixes.push(options.idPrefix);
           }
-          return actual.render(component, options);
-        }) satisfies typeof actual.render,
+          return render(component, options);
+        },
       };
     });
     await load(false);
