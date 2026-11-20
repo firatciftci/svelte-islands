@@ -55,6 +55,8 @@ The first correction takes the whole difference, and later ones take half of it.
 
 Each skeleton records the build it was learned in. Before a skeleton from an older build shows, the browser checks that the page still has the styles for its scoped classes (the `svelte-` classes Svelte adds to a component's elements). If a component's styles changed, those classes are gone, so the browser shows the placeholder instead, and the server learns the skeleton again on its next render. Skeletons of components whose styles didn't change keep working.
 
+The check only covers scoped classes. Classes from Tailwind or a global stylesheet aren't checked, because a class with no rule could still be a hook for your scripts, and the browser can't read stylesheets served from another origin, so it can't tell a removed class from one that was never styled. After a redesign done with Tailwind or global CSS, a skeleton from an older build can show with classes your new CSS no longer has. It's replaced when the island's content arrives and the browser learns the skeleton again, or earlier, when the browser fetches skeletons from the server while idle and the server has already learned one in the new build.
+
 ## The first visit
 
 On the very first visit there's nothing to go on, so the island shows a plain placeholder. You can style that with [`--island-surface` and `--island-inset`](../60-best-practices/20-styling.md), or set `reserve` to hold a height open:
