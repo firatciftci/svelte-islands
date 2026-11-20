@@ -634,15 +634,24 @@ export function registerFresh(bodies: Record<string, () => Promise<Body>>) {
   }
 }
 
-const keys: { sign: Buffer; accepted: Array<Buffer>; isRandom: boolean } = {
-  sign: randomBytes(32),
-  accepted: [],
-  isRandom: true,
-};
-keys.accepted = [keys.sign];
+const keys: {
+  sign: Buffer | null;
+  accepted: Array<Buffer>;
+  isRandom: boolean;
+} = { sign: null, accepted: [], isRandom: true };
+
+function signingKey() {
+  if (keys.sign == null) {
+    keys.sign = randomBytes(32);
+    keys.accepted = [keys.sign];
+  }
+  return keys.sign;
+}
 
 function signed(payload: string) {
-  return createHmac("sha256", keys.sign).update(payload).digest("base64url");
+  return createHmac("sha256", signingKey())
+    .update(payload)
+    .digest("base64url");
 }
 
 function verified(token: string) {
@@ -2139,7 +2148,7 @@ export function islandsHandle({
   const given = (key == null ? [] : [key].flat()).filter((each) => each !== "");
   if (given.length > 0) {
     keys.accepted = given.map((each) => Buffer.from(each, "utf8"));
-    keys.sign = keys.accepted[0] ?? keys.sign;
+    keys.sign = keys.accepted[0] ?? null;
     keys.isRandom = false;
   }
   for (const [name, value] of Object.entries(readers)) {
