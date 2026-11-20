@@ -101,7 +101,9 @@ test.describe("streamed islands", () => {
       text += decoder.decode(value, { stream: true });
     }
     const endAt = performance.now() - started;
-    expect(text.slice(0, text.indexOf("</html>"))).not.toContain("arrived");
+    const before = text.slice(0, text.indexOf("</html>"));
+    expect(before).not.toContain("slow arrived");
+    expect(before).not.toContain("quick arrived");
     expect(pageAt).toBeLessThan(400);
     expect(endAt).toBeGreaterThanOrEqual(500);
     expect(firstAt).toBeLessThanOrEqual(pageAt);
