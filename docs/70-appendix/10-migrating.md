@@ -76,7 +76,7 @@ That's a change to check. Side effects in the script, such as timers, fetches, a
 </script>
 ```
 
-The page also falls back to the 1.x behavior when its script uses `bind:this`, imports `$app/navigation`, `$app/forms`, or `$app/server`, a private `$env` module, or a server-only module, or uses `await` outside a function. It falls back when its data can't be serialized, too, and then logs [`islands_shell_script`](../70-appendix/25-errors.md#islands_shell_script). The `svelte-islands/eslint` rule flags the navigation and forms imports on these pages.
+The page also falls back to the 1.x behavior when its script uses `bind:this`, imports `$app/navigation`, `$app/forms`, or `$app/server`, a private `$env` module, or a server-only module, imports a package that the plugin doesn't know runs in the browser, or uses `await` outside a function. To run the script anyway, list a package like that in `islands({ shell: { allow } })`. The page falls back when its data can't be serialized, too, and then logs [`islands_shell_script`](../70-appendix/25-errors.md#islands_shell_script). The `svelte-islands/eslint` rule flags imports from navigation and forms on these pages.
 
 ### Static components
 

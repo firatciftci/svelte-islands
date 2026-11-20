@@ -57,6 +57,7 @@ The script doesn't run, and the islands get 1.x's behavior, when:
 - its module script has `export const islandsScript = false`
 - it uses `bind:this`, since the page's markup doesn't exist in the browser
 - it imports `$app/navigation`, `$app/forms`, or `$app/server`, a private `$env` module, or a server-only module (a path with a `/server/` segment, or a file named `.server.`)
+- its script uses a package other than `svelte`, `svelte-islands`, `$app/environment`, `$app/state`, or `$env/static/public`, and the app hasn't listed that package in `shell.allow`
 - its script uses `await` outside a function
 - the page's data can't be serialized, which the server logs as [`islands_shell_script`](../70-appendix/25-errors.md#islands_shell_script)
 
@@ -68,6 +69,25 @@ The dev server logs the reason for each page that falls back. To keep a page's s
   export const islandsScript = false;
 </script>
 ```
+
+The script can import the app's own modules (relative paths, `$lib`, and `#` imports) along with the packages above. Other packages keep the script on the server by default, because a page with `csr = false` may import code that only works there, such as `node:fs` or a database client, and that code would break the browser build. A package that only the markup uses doesn't count, since the compiled script leaves it out.
+
+To let the script use a package that runs in the browser, list it in the plugin's settings:
+
+```ts
+/// file: vite.config.ts
+import { sveltekit } from "@sveltejs/kit/vite";
+import { islands } from "svelte-islands/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [sveltekit(), islands({ shell: { allow: ["date-fns"] } })],
+});
+```
+
+An entry covers the package and its subpaths, so `"date-fns"` covers `date-fns/locale` too.
+
+The plugin checks only the page's own imports. A `$lib` module that imports `node:fs` still reaches the browser, so give a module like that a `.server` name, or set `islandsScript = false` on the page.
 
 ## What an island gets
 

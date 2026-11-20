@@ -63,7 +63,7 @@ With the [Vite plugin](../20-core-concepts/70-vite-plugin.md), the build moves e
 
 On a [shell page](../20-core-concepts/80-shell-pages.md), which is a page with `csr = false`, SvelteKit doesn't run its client, so something else has to boot the islands. The page's own instance script runs once in the browser. The plugin compiles it into a component with an empty template and mounts that with the page's `data`, `form`, and `params`, so its islands share live state and can call its functions. The server writes the islands' data, the page values they read, and their chunk names into a JSON script, along with a small module that starts them. The module loads each island's chunk only when that island needs it.
 
-If the page's script can't run in the browser, the islands fall back to a copy of the page values they read, as on 1.x, and functions can't cross. That happens when the page has no script, when it sets `islandsScript = false`, when it imports `$app/navigation`, `$app/forms`, or a server-only module, or when its data can't be serialized.
+If the page's script can't run in the browser, the islands fall back to a copy of the page values they read, as on 1.x, and functions can't be passed to the islands. That happens when the page has no script, when it sets `islandsScript = false`, when it imports `$app/navigation`, `$app/forms`, a server-only module, or a package that isn't on the plugin's allowlist, or when its data can't be serialized.
 
 ## Fresh requests
 

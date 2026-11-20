@@ -195,6 +195,7 @@ export function islands({
   hooks = true,
   inline,
   staticComponents = true,
+  shell = {},
   ...handleOptions
 }: {
   /**
@@ -211,6 +212,12 @@ export function islands({
    * default is `true`.
    */
   staticComponents?: boolean;
+  /**
+   * Settings for pages with `csr = false`. `allow` lists packages a page's
+   * script may import and still run in the browser, beyond Svelte, svelte-islands,
+   * and the app's own modules.
+   */
+  shell?: { allow?: Array<string> };
   /** How many characters of parts and deferred HTML to keep in memory. The default is 64 MiB. */
   memory?: number;
   /** Limits on rerunning a page to recover a missing part, or `false` to answer 404 instead. */
@@ -699,6 +706,7 @@ export function islands({
             isServe,
             isShellPage(id),
             new Set(statics.keys()),
+            shell.allow,
           );
           if (extracted == null) {
             return null;

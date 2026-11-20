@@ -1735,6 +1735,7 @@ export function extract(
   isDev = false,
   isShellPage = false,
   statics: ReadonlySet<string> = new Set(),
+  allowed: ReadonlyArray<string> = [],
 ): Extracted | null {
   if (!code.includes("svelte-islands")) {
     return null;
@@ -1744,7 +1745,9 @@ export function extract(
   if (islands.size === 0) {
     return null;
   }
-  const scriptBlocker = isShellPage ? scriptProblem(root) : "not a shell page";
+  const scriptBlocker = isShellPage
+    ? scriptProblem(root, allowed)
+    : "not a shell page";
   const scriptId = scriptBlocker == null ? digest(`${name}:script`, 12) : null;
   const live = new Map<string, boolean>();
   const freshBodies: Array<[id: string, file: string]> = [];
@@ -2025,6 +2028,14 @@ const BLOCKED_IMPORTS = new Map([
   ["$app/forms", "it imports $app/forms, which needs SvelteKit's client"],
   ["$app/server", "it imports $app/server, which only runs on the server"],
 ]);
+const BROWSER_SAFE = new Set([
+  "svelte",
+  "svelte-islands",
+  "$app/environment",
+  "$app/state",
+  "$env/static/public",
+]);
+const LOCAL = /^(?:\.{1,2}\/|#|\$lib(?:\/|$))/u;
 export const STYLESHEET =
   /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss)(?:\?.*)?$/u;
 
@@ -2081,7 +2092,16 @@ function hasThisBinding(node: Node): boolean {
   return children(node).some((child) => hasThisBinding(child));
 }
 
-function scriptProblem(root: AST.Root): string | null {
+function isAllowed(source: string, allowed: ReadonlyArray<string>) {
+  return [...BROWSER_SAFE, ...allowed].some(
+    (name) => source === name || source.startsWith(`${name}/`),
+  );
+}
+
+function scriptProblem(
+  root: AST.Root,
+  allowed: ReadonlyArray<string>,
+): string | null {
   if (root.instance == null) {
     return "it has no script";
   }
@@ -2091,10 +2111,14 @@ function scriptProblem(root: AST.Root): string | null {
   if (hasThisBinding(asNode(root.fragment))) {
     return "it uses bind:this, and the page's markup doesn't exist in the browser";
   }
+  const used = usedNames(
+    { ...root, fragment: { ...root.fragment, nodes: [] } },
+    [],
+  );
   for (const script of [root.module, root.instance]) {
     const statements = nodesOf(script?.content.body ?? []);
     for (const statement of statements) {
-      const problem = importProblem(statement);
+      const problem = importProblem(statement, used, allowed);
       if (problem != null) {
         return problem;
       }
@@ -2106,7 +2130,11 @@ function scriptProblem(root: AST.Root): string | null {
   return null;
 }
 
-function importProblem(statement: Node) {
+function importProblem(
+  statement: Node,
+  used: ReadonlyMap<string, number>,
+  allowed: ReadonlyArray<string>,
+) {
   if (
     statement.type !== "ImportDeclaration" ||
     statement.importKind === "type"
@@ -2114,6 +2142,17 @@ function importProblem(statement: Node) {
     return null;
   }
   const source = (statement.source as Node).value as string;
+  const specifiers = statement.specifiers as Array<Node>;
+  const isKept =
+    specifiers.length === 0
+      ? !STYLESHEET.test(source)
+      : specifiers.some(
+          (specifier) =>
+            (used.get((specifier.local as Node).name as string) ?? 0) > 0,
+        );
+  if (!isKept) {
+    return null;
+  }
   const blocked = BLOCKED_IMPORTS.get(source);
   if (blocked != null) {
     return blocked;
@@ -2124,7 +2163,10 @@ function importProblem(statement: Node) {
   ) {
     return `it imports ${source}, which only runs on the server`;
   }
-  return null;
+  if (LOCAL.test(source) || isAllowed(source, allowed)) {
+    return null;
+  }
+  return `it imports ${source}, which may not run in the browser; list it in islands({ shell: { allow } }) if it does`;
 }
 
 function pruneComposedImports(

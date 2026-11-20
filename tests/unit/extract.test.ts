@@ -707,7 +707,11 @@ describe("the page script on a shell page", () => {
   {/snippet}
 </Island>`;
 
-  function shell(code: string, target: "client" | "server" = "client") {
+  function shell(
+    code: string,
+    target: "client" | "server" = "client",
+    allowed: Array<string> = [],
+  ) {
     const extracted = extract(
       code,
       FILE,
@@ -715,6 +719,8 @@ describe("the page script on a shell page", () => {
       target,
       false,
       true,
+      new Set(),
+      allowed,
     );
     if (extracted == null) {
       throw new Error("expected islands");
@@ -774,6 +780,12 @@ describe("the page script on a shell page", () => {
       MARKUP,
     ],
     [
+      "node:fs",
+      `${SCRIPT}\n  import { readFileSync } from "node:fs";\n  void readFileSync;`,
+      MARKUP,
+    ],
+    ["analytics", `${SCRIPT}\n  import "analytics";`, MARKUP],
+    [
       "await outside a function",
       `${SCRIPT}\n  await Promise.resolve();`,
       MARKUP,
@@ -788,6 +800,23 @@ describe("the page script on a shell page", () => {
       );
     });
   }
+
+  it("runs with the app's own modules, and packages the app allows", () => {
+    const script = `${SCRIPT}\n  import { format } from "$lib/format";\n  import { tone } from "#lib/tone.js";\n  import { scale } from "d3-scale";\n  import { cubicOut } from "svelte/easing";\n  void [format, tone, scale, cubicOut];`;
+    expect(shell(page(script, MARKUP)).scriptSkipped).toContain("d3-scale");
+    expect(
+      shell(page(script, MARKUP), "client", ["d3-scale"]).scriptSkipped,
+    ).toBeNull();
+  });
+
+  it("ignores packages only the markup uses, since the script leaves them out", () => {
+    const script = `${SCRIPT}\n  import Chart from "chart-kit";\n  import "./page.css";`;
+    const { script: module, scriptSkipped } = shell(
+      page(script, `${MARKUP}\n<Chart />`),
+    );
+    expect(scriptSkipped).toBeNull();
+    expect(module?.source).not.toContain("chart-kit");
+  });
 
   it("falls back when the page sets islandsScript = false", () => {
     const code = `<script module>\n  export const islandsScript = false;\n</script>\n\n${page(SCRIPT, MARKUP)}`;

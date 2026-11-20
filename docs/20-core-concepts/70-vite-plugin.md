@@ -52,6 +52,7 @@ Pass settings to `islands()` as plain values, since the plugin writes them into 
 - `hooks`, `true`: installs the handle and the transport. Set it to `false` to install them yourself, as [manual hooks](#manual-hooks) shows.
 - `inline`, `4096`: how many characters of a part's data stay in the page's data.
 - `staticComponents`, `true`: adopts components that can never change, instead of hydrating them, and keeps their code out of the first load. See [static components](../20-core-concepts/95-static-components.md).
+- `shell`, `{}`: settings for shell pages. `allow` lists packages that a page's script can import and still run in the browser. See [shell pages](80-shell-pages.md#when-the-script-falls-back).
 - `memory`, `64 * 1024 * 1024`: how many characters of parts and deferred HTML to keep in memory.
 - `rebuild`: limits on rerunning a page to recover a missing part, or `false` to answer 404 instead. See [rebuilds](../40-build-and-deploy/10-node-servers.md#rebuilds).
 - `compress`, `true`: serves parts and the skeleton file with Brotli when the browser accepts it.
