@@ -43,7 +43,7 @@ Then use it wherever you like:
 
 The plugin checks each `.svelte` file, and caches the result by the file's content. It calls a component static when all of these hold:
 
-- The markup has no event handlers, bindings, actions, attachments, transitions, or animations, and no `{#await}`, `{@html}`, or `{@debug}`.
+- The markup has no event handlers, bindings, actions, attachments, transitions, or animations, no spread onto an element (the spread could carry a handler), and no `{#await}`, `{@html}`, or `{@debug}`.
 - The markup has no `<svelte:head>`, `<svelte:window>`, `<svelte:options>`, `<slot>`, or `<svelte:component>`, and it renders a snippet only when the snippet is declared in the same file.
 - The markup renders only other static components, and it passes them no children.
 - The script imports only types, stylesheets, plain modules, and other static components. It declares types, `const`s, and plain functions. A `const` can come from `$props()`, or from a value that doesn't change.

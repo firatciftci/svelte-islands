@@ -79,9 +79,12 @@ describe("which components are static", () => {
     ["<svelte:window>", "<svelte:window />"],
     ["a component it doesn't import", "<Other />"],
     ["a component with a directive", '<Badge on:click={go} />'],
+    ["a spread onto an element", "<button {...props}>go</button>"],
   ])("rejects markup with %s", (_, markup) => {
     expect(
-      facts(`<script lang="ts">import Badge from "./Badge.svelte";</script>\n${markup}`),
+      facts(
+        `<script lang="ts">import Badge from "./Badge.svelte"; const props = $props();</script>\n${markup}`,
+      ),
     ).toBeNull();
   });
 

@@ -177,6 +177,14 @@ function staticMarkup(
   if (node.type === "Attribute" && /^on/iu.test(node.name as string)) {
     return false;
   }
+  if (
+    (node.type === "RegularElement" || node.type === "SvelteElement") &&
+    (node.attributes as Array<Node>).some(
+      (attribute) => attribute.type === "SpreadAttribute",
+    )
+  ) {
+    return false;
+  }
   if (node.type === "Identifier" && (node.name as string).startsWith("$")) {
     return false;
   }
