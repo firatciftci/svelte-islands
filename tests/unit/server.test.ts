@@ -1375,7 +1375,7 @@ describe("fresh islands with a reader", () => {
   async function ask(
     handler: ReturnType<Server["islandsHandle"]>,
     tokens: ReadonlyArray<string | null>,
-    { method = "GET" }: { method?: "GET" | "POST" } = {},
+    { method = "POST" }: { method?: "GET" | "POST" } = {},
   ) {
     const fetcher = vi.fn(async () => new Response(null, { status: 404 }));
     const query = tokens
@@ -1455,16 +1455,33 @@ describe("fresh islands with a reader", () => {
     expect(found?.[0]?.html).toContain("Cart: 1 items");
   });
 
-  it("takes the tokens in a POST body when they don't fit in the query", async () => {
-    const cart = server.reader(() => ({ items: 4 }));
+  it("ignores tokens in a query, so they never end up in a URL", async () => {
+    const read = vi.fn(() => ({ items: 4 }));
+    const cart = server.reader(read);
     const handler = server.islandsHandle({ key: "test", readers: { cart } });
     counted();
     const tokens = await tokensFrom(cart);
-    const { found, isWholePage } = await ask(handler, tokens, {
-      method: "POST",
+    const { isWholePage } = await ask(handler, tokens, { method: "GET" });
+    expect(isWholePage).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body over 64 KiB without reading all of it", async () => {
+    const handler = server.islandsHandle({ key: "test" });
+    const pulled = { count: 0 };
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled.count++;
+        controller.enqueue(new Uint8Array(16 * 1024).fill(32));
+      },
     });
-    expect(isWholePage).toBe(false);
-    expect(found?.[0]?.html).toContain("Cart: 4 items");
+    const event = eventFor("/_parts/fresh", { method: "POST" });
+    Object.assign(event, {
+      request: new Request(event.url, { method: "POST", body, duplex: "half" } as RequestInit),
+    });
+    const response = await handler({ event, resolve: async () => new Response("page") });
+    expect(response.status).toBe(404);
+    expect(pulled.count).toBeLessThan(10);
   });
 
   it("renders the whole page when a token was changed", async () => {

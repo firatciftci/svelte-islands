@@ -230,7 +230,6 @@ type Batch = { found: Promise<Array<Fresh>>; taken: Map<string, number> };
 
 const freshened: { batch: Batch | null } = { batch: null };
 
-const QUERY_LIMIT = 2048;
 
 function tokensFor(wanted: Iterable<string>) {
   const found = new Map<string, Array<string>>();
@@ -256,19 +255,14 @@ async function fetchFresh(taken: ReadonlyMap<string, number>) {
   await pause(0);
   const page = `${location.pathname}${location.search}`;
   const url = new URL(`${settings.prefix}fresh`, location.origin);
-  url.searchParams.set("u", page);
   const tokens = tokensFor(taken.keys());
-  for (const token of tokens) {
-    url.searchParams.append("t", token);
-  }
-  const isLong = url.href.length > QUERY_LIMIT;
-  if (isLong) {
-    url.search = "";
+  if (tokens.length === 0) {
+    url.searchParams.set("u", page);
   }
   const response = await fetch(url, {
     cache: "no-store",
     priority: "high",
-    ...(isLong && {
+    ...(tokens.length > 0 && {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ u: page, t: tokens }),

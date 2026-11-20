@@ -1704,19 +1704,40 @@ function privately(status: number, body: string | null = null) {
 const TOKENS_LIMIT = 64 * 1024;
 const TOKENS_COUNT = 64;
 
+async function capped(request: Request, limit: number) {
+  if (Number(request.headers.get("content-length") ?? 0) > limit) {
+    return null;
+  }
+  if (request.body == null) {
+    return "";
+  }
+  const reader = request.body.getReader();
+  const chunks: Array<Uint8Array> = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return new Blob(chunks).text();
+    }
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
 async function askedFor(event: RequestEvent) {
   const { method } = event.request;
   if (method === "GET") {
-    return {
-      source: event.url.searchParams.get("u"),
-      tokens: event.url.searchParams.getAll("t"),
-    };
+    return { source: event.url.searchParams.get("u"), tokens: [] };
   }
   if (method !== "POST") {
     return null;
   }
-  const text = await event.request.text();
-  if (text.length > TOKENS_LIMIT) {
+  const text = await capped(event.request, TOKENS_LIMIT);
+  if (text == null) {
     return null;
   }
   try {
