@@ -89,6 +89,13 @@ describe("skeletonize", () => {
     ).not.toThrow();
   });
 
+  it("finds the end of a style after a character that lowercases longer", () => {
+    const html = `<style>p{color:red}</style><h2>Title</h2><p>Hello there</p><p>Second paragraph</p>`;
+    expect(skeletonize(`İ${html}`)?.match(/island-bone/gu)?.length).toBe(
+      (skeletonize(html)?.match(/island-bone/gu)?.length ?? 0) + 1,
+    );
+  });
+
   it("reads a tag with a malformed name as text", () => {
     const shaped = skeletonize(`<div class="box"><secret<h1>a</h1></div>`);
     expect(shaped).not.toContain("secret");

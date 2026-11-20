@@ -48,7 +48,6 @@ function tagEnd(html: string, from: number) {
 }
 
 function* tokens(html: string): Generator<Token> {
-  const lower = html.toLowerCase();
   let at = 0;
   let text = "";
   const flush = function* () {
@@ -108,7 +107,9 @@ function* tokens(html: string): Generator<Token> {
     };
     at = end + 1;
     if (RAW_TEXT.has(tag) && !isSelfClosing) {
-      const close = lower.indexOf(`</${tag}`, at);
+      const closing = new RegExp(`</${tag}`, "giu");
+      closing.lastIndex = at;
+      const close = closing.exec(html)?.index ?? -1;
       const stop = close === -1 ? html.length : close;
       if (stop > at) {
         yield { kind: "text", text: html.slice(at, stop) };
