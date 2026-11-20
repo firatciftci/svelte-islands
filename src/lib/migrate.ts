@@ -676,7 +676,19 @@ export async function run(args: Array<string>, { out, err }: Output = TERMINAL) 
   const universalFile = first(root, ["src/hooks.ts", "src/hooks.js"]);
   const serverCode = serverFile == null ? null : await contents(path.join(root, serverFile));
   const universalCode = universalFile == null ? null : await contents(path.join(root, universalFile));
-  const server = serverCode == null ? ({ kind: "none" } as const) : planServer(serverCode);
+  const planned = serverCode == null ? ({ kind: "none" } as const) : planServer(serverCode);
+  const islandsFile =
+    serverFile == null ? null : serverFile.replace("hooks.server", "islands.server");
+  const server =
+    planned.kind === "zero" &&
+    planned.islands != null &&
+    islandsFile != null &&
+    existsSync(path.join(root, islandsFile))
+      ? ({
+          kind: "manual",
+          reason: `${islandsFile} already exists, and the store would have to move into it`,
+        } as const)
+      : planned;
   const universal = universalCode == null ? ({ kind: "none" } as const) : planUniversal(universalCode);
   const writes: Array<Write> = [];
   const settings: Array<[string, string]> = [];
@@ -706,13 +718,8 @@ export async function run(args: Array<string>, { out, err }: Output = TERMINAL) 
     if (server.kind === "zero" && serverFile != null) {
       writes.push({ file: serverFile, text: server.hooks });
       settings.push(...server.settings);
-      if (server.islands != null) {
-        const target = serverFile.replace("hooks.server", "islands.server");
-        if (existsSync(path.join(root, target))) {
-          err(`skipped: ${target} already exists, so add this to it yourself:\n${server.islands}`);
-        } else {
-          writes.push({ file: target, text: server.islands });
-        }
+      if (server.islands != null && islandsFile != null) {
+        writes.push({ file: islandsFile, text: server.islands });
       }
     }
     if (universal.kind === "zero" && universalFile != null) {

@@ -176,6 +176,14 @@ describe("init", () => {
     expect(() => vite("export default {};")).toThrow(/sveltekit\(\)/u);
   });
 
+  it("isn't thrown off by parentheses in strings and comments", () => {
+    const config = `import { sveltekit } from "@sveltejs/kit/vite";\n// see :)\nexport default {\n  plugins: [sveltekit({ kit: { files: { lib: "src/(lib" } } }) /* ) */],\n};\n`;
+    expect(vite(config)).toContain(
+      'plugins: [sveltekit({ kit: { files: { lib: "src/(lib" } } }), islands() /* ) */]',
+    );
+    expect(() => vite(`${config}// islands() is commented out\n`)).not.toThrow();
+  });
+
   describe("in an app", () => {
     let root = "";
 

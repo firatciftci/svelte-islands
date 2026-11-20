@@ -353,6 +353,27 @@ export const handle = custom(islands());
     );
   });
 
+  it("keeps the hooks when src/islands.server already exists", async () => {
+    const root = await app({
+      ...ONE,
+      "src/islands.server.ts": "export const key = \"secret\";\n",
+    });
+    const lines = output();
+    expect(await run([root], lines.io)).toBe(0);
+    expect(lines.lines[0]).toBe(
+      "note: src/hooks.server.ts stays as it is, because src/islands.server.ts already exists, and the store would have to move into it",
+    );
+    expect(await readFile(join(root, "src/hooks.server.ts"), "utf8")).toContain(
+      "r2Store(() => env.PARTS)",
+    );
+    expect(await readFile(join(root, "src/islands.server.ts"), "utf8")).toBe(
+      'export const key = "secret";\n',
+    );
+    expect(await readFile(join(root, "vite.config.ts"), "utf8")).toContain(
+      "islands({ hooks: false })",
+    );
+  });
+
   it("needs a package.json", async () => {
     const root = await app({});
     const lines = output();
