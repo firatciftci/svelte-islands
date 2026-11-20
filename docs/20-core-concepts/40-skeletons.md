@@ -75,7 +75,7 @@ On the very first visit there's nothing to go on, so the island shows a plain pl
 
 Skeletons have to fit in your page, so each one stays under 12 KB. To do that, a skeleton keeps only the first few of a run of repeated elements.
 
-Table rows are the exception: the rows a skeleton leaves out become one spacer row that holds their height. Once the browser has seen the table, it measures the rows and gives the spacer their height. Before that, the spacer gives each row a height of `2em`. If you know the height of a row, you can set `--island-item` to it, so that the first visit fits too (a value you set always wins over the measured one):
+Table rows are the exception: the rows a skeleton leaves out become one spacer row that holds their height. Before the skeleton is first painted, the browser measures the rows it does show, from the top of the first to the top of the last so that `border-spacing` counts too, and gives the spacer that much room per row. Once the real table has loaded, it uses the real rows instead, since real text can wrap where filler doesn't. If you'd rather give the height of a row yourself, set `--island-item` on a wrapper, and your value wins over the measured one:
 
 ```svelte
 <div style="--island-item: 2.75rem">

@@ -1,10 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const heights = new WeakMap<Element, number>();
+const tops = new WeakMap<Element, number>();
 const frames: Array<FrameRequestCallback> = [];
 
-function rect(height: number) {
-  return DOMRect.fromRect({ x: 0, y: 0, width: 100, height });
+function rect(top: number, height: number) {
+  return DOMRect.fromRect({ x: 0, y: top, width: 100, height });
+}
+
+function stack(rows: Iterable<Element>, sizes: Array<number>, gap = 0) {
+  let top = 0;
+  for (const [at, row] of [...rows].entries()) {
+    const height = sizes[at] ?? sizes.at(-1) ?? 0;
+    tops.set(row, top);
+    heights.set(row, height);
+    top += height + gap;
+  }
 }
 
 async function fresh() {
@@ -26,6 +37,12 @@ function island(inner: string, width = 640) {
   const target = container.firstElementChild as HTMLElement;
   const shell = target.firstElementChild as HTMLElement;
   return { target, shell };
+}
+
+function authored() {
+  const style = document.createElement("style");
+  style.textContent = ".authored .island-rest { --island-item: 0px }";
+  document.head.append(style);
 }
 
 async function learned(
@@ -52,7 +69,7 @@ beforeEach(() => {
   document.head.replaceChildren();
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
     function (this: Element) {
-      return rect(heights.get(this) ?? 0);
+      return rect(tops.get(this) ?? 0, heights.get(this) ?? 0);
     },
   );
   vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
@@ -191,13 +208,7 @@ describe("fitting a skeleton", () => {
     const { target } = island(
       "<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr></tbody></table>",
     );
-    const rows = target.querySelectorAll("tr");
-    for (const [at, height] of [40, 52, 41].entries()) {
-      const row = rows[at];
-      if (row != null) {
-        heights.set(row, height);
-      }
-    }
+    stack(target.querySelectorAll("tr"), [40, 41, 52]);
     await fit.learnFit("rows", target, {
       height: 0,
       pad: 0,
@@ -214,7 +225,70 @@ describe("fitting a skeleton", () => {
       shell
         .querySelector<HTMLElement>(".island-rest")
         ?.style.getPropertyValue("--island-item"),
-    ).toBe("41px");
+    ).toBe("40.5px");
+  });
+});
+
+describe("a table seen for the first time", () => {
+  it("gives the left-out rows the room each row the skeleton shows takes", async () => {
+    const fit = await fresh();
+    const { shell } = island(
+      '<table><tbody><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr><tr class="island-rest" style="--island-rest:30"><td></td></tr></tbody></table>',
+    );
+    stack(
+      [...shell.querySelectorAll("tr")].filter((row) => row.className === ""),
+      [35, 44, 36, 36],
+      2,
+    );
+    fit.fitShell(shell, "rows");
+    frame();
+    const rest = shell.querySelector<HTMLElement>(".island-rest");
+    expect(rest?.style.getPropertyValue("--island-item")).toBe("40.3px");
+  });
+
+  it("prefers the rows it measured in the content last time", async () => {
+    const fit = await fresh();
+    const { target } = island(
+      "<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>",
+    );
+    stack(target.querySelectorAll("tr"), [48]);
+    await fit.learnFit("rows", target, {
+      height: 0,
+      pad: 0,
+      width: 10,
+      rest: 0,
+      item: 0,
+    });
+    const { shell } = island(
+      '<table><tbody><tr><td></td></tr><tr class="island-rest" style="--island-rest:30;--island-item:36px"><td></td></tr></tbody></table>',
+    );
+    fit.fitShell(shell, "rows");
+    frame();
+    expect(
+      shell
+        .querySelector<HTMLElement>(".island-rest")
+        ?.style.getPropertyValue("--island-item"),
+    ).toBe("48px");
+  });
+
+  it("measures the same way before the first paint", async () => {
+    const { ROWS } = await import("#lib/inline.js");
+    const { shell } = island(
+      '<table><tbody><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr><tr class="island-rest" style="--island-rest:30"><td></td></tr></tbody></table><table class="authored"><tbody><tr class="island-rest" style="--island-rest:4"><td></td></tr></tbody></table>',
+    );
+    stack(
+      [...shell.querySelectorAll("tr")].filter((row) => row.className === ""),
+      [35, 44, 36, 36],
+      2,
+    );
+    authored();
+    // eslint-disable-next-line ts/no-implied-eval, ts/no-unsafe-call, no-new-func
+    new Function(ROWS)();
+    frame();
+    const [measured, theirs] =
+      shell.querySelectorAll<HTMLElement>(".island-rest");
+    expect(measured?.style.getPropertyValue("--island-item")).toBe("40.3px");
+    expect(theirs?.style.getPropertyValue("--island-item")).toBe("");
   });
 });
 
@@ -232,9 +306,7 @@ describe("learning a table", () => {
     const before = fit.measureShell(target);
     expect(before).toMatchObject({ rest: 10, item: 32 });
     target.innerHTML = `<table><tbody>${"<tr><td>a</td></tr>".repeat(11)}</tbody></table>`;
-    for (const row of target.querySelectorAll("tr")) {
-      heights.set(row, 40);
-    }
+    stack(target.querySelectorAll("tr"), [40]);
     heights.set(target, 440 + 12);
     if (before != null) {
       await fit.learnFit("rows", target, before);
@@ -259,9 +331,7 @@ describe("a row height the app sets", () => {
     const { target } = island(
       "<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>",
     );
-    for (const row of target.querySelectorAll("tr")) {
-      heights.set(row, 40);
-    }
+    stack(target.querySelectorAll("tr"), [40]);
     await fit.learnFit("rows", target, {
       height: 0,
       pad: 0,
@@ -269,15 +339,18 @@ describe("a row height the app sets", () => {
       rest: 0,
       item: 0,
     });
+    authored();
     const { shell } = island(
-      '<table><tbody><tr class="island-rest" style="--island-rest:30;--island-item:0px"><td></td></tr></tbody></table>',
+      '<table class="authored"><tbody><tr class="island-rest" style="--island-rest:30"><td></td></tr></tbody></table>',
     );
     fit.fitShell(shell, "rows");
     frame();
+    const rest = shell.querySelector<HTMLElement>(".island-rest");
+    expect(rest?.style.getPropertyValue("--island-item")).toBe("");
     expect(
-      shell
-        .querySelector<HTMLElement>(".island-rest")
-        ?.style.getPropertyValue("--island-item"),
+      rest == null
+        ? ""
+        : getComputedStyle(rest).getPropertyValue("--island-item"),
     ).toBe("0px");
   });
 });

@@ -1285,6 +1285,19 @@ describe("pages without SvelteKit's client", () => {
     expect(routed).toContain("@view-transition");
   });
 
+  it("measure a table skeleton's rows before the first paint, only on pages that have one", async () => {
+    const handler = server.islandsHandle();
+    const table = await page(
+      handler,
+      '<head></head><body><div class="island-shell"><table><tbody><tr><td></td></tr><tr class="island-rest" style="--island-rest:9"><td></td></tr></tbody></table></div></body>',
+    );
+    expect(table).toMatch(
+      /<script>\(\(\) => \{\n {2}const fit[\s\S]*<\/head>/u,
+    );
+    const plain = await page(handler, "<head></head><body><p></p></body>");
+    expect(plain).not.toContain("--island-item");
+  });
+
   it("warns once in dev when the Vite plugin isn't installed", async () => {
     vi.resetModules();
     vi.doMock("$app/env", () => ({

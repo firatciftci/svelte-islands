@@ -12,18 +12,16 @@ There are two ways to handle one, depending on where it sits on your page.
 If the table starts below the fold, you can defer the whole thing:
 
 ```svelte
-<div style="--island-item: 2.75rem">
-  <Island part={data.products} render="deferred" hydrate="visible">
-    {#snippet children(products)}
-      <ProductTable {products} />
-    {/snippet}
-  </Island>
-</div>
+<Island part={data.products} render="deferred" hydrate="visible">
+  {#snippet children(products)}
+    <ProductTable {products} />
+  {/snippet}
+</Island>
 ```
 
 Your page then holds only a skeleton, and the rows arrive when someone scrolls close to the table. Note that the island goes around the whole `<table>` here, so the `div` is not a problem.
 
-The skeleton keeps the first few rows and adds one spacer row for the rest, so the table holds about the right height while the island loads. The browser measures your rows once the table has rendered, and sizes the spacer from them after that. If you set `--island-item` to the height of a row, your value is used instead, and the first visit matches too.
+The skeleton keeps the first few rows and adds one spacer row for the rest, sized from the rows it keeps, so the table holds about the right height on the first visit too. Once the table has rendered, the browser measures the real rows and sizes the spacer from them, since real text can wrap where the skeleton's filler doesn't. If you set `--island-item` on a wrapper to the height of a row, your value is used instead.
 
 A skeleton is [learned per name and size](../20-core-concepts/40-skeletons.md), so a 12-row table and a 300-row table under one name each get a spacer of their own. Tables within a doubling of each other's size share one, though, and its spacer holds as many rows as the last of them rendered. If that's not close enough, turn the spacer off and reserve each table's height from data your page already has:
 

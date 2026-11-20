@@ -69,3 +69,29 @@ export const STREAM = `globalThis.__svelteIslandsStream = (id) => {
     (shared.arrived ??= new Map()).set(id, html);
   }
 };`;
+
+export const ROWS = `(() => {
+  const fit = () => {
+    for (const row of document.querySelectorAll(".island-shell .island-rest")) {
+      if (getComputedStyle(row).getPropertyValue("--island-item") !== "") {
+        continue;
+      }
+      const rows = [...row.parentElement.children].filter(
+        (sibling) => sibling.localName === "tr" && !sibling.classList.contains("island-rest"),
+      );
+      const first = rows[0]?.getBoundingClientRect();
+      const last = rows.at(-1)?.getBoundingClientRect();
+      const stride = first == null ? 0 : rows.length > 1 ? (last.top - first.top) / (rows.length - 1) : first.height;
+      if (stride > 0) {
+        row.style.setProperty("--island-item", \`\${Math.round(stride * 10) / 10}px\`);
+      }
+    }
+  };
+  const frame = () => {
+    fit();
+    if (document.readyState === "loading") {
+      requestAnimationFrame(frame);
+    }
+  };
+  requestAnimationFrame(frame);
+})()`;

@@ -11,9 +11,9 @@ import { build, createBuilder } from "vite";
 const INDEX = path.resolve("src/lib/index.ts");
 const KIT = path.resolve("fixtures/size-kit");
 const LIMITS = {
-  "<Island> alone": 13.9,
-  "every client export": 15.2,
-  "Kit marginal, one island": 14.2,
+  "<Island> alone": 14,
+  "every client export": 15.3,
+  "Kit marginal, one island": 14.3,
   "setup per page": 2,
 };
 

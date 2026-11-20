@@ -63,7 +63,7 @@ test.describe("skeletons hold the room their content takes", () => {
     const [card = 0, rows = 0] = skeleton;
     const [cardContent = 0, rowsContent = 0] = content;
     expect(Math.abs(card - cardContent) / cardContent).toBeLessThan(0.1);
-    expect(Math.abs(rows - rowsContent) / rowsContent).toBeLessThan(0.15);
+    expect(Math.abs(rows - rowsContent) / rowsContent).toBeLessThan(0.01);
     expect(errors).toStrictEqual([]);
   });
 

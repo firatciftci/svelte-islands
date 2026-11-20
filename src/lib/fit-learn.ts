@@ -1,5 +1,5 @@
 import type { Before } from "./fit.js";
-import { FITS, fits, heightOf, readFits } from "./fit.js";
+import { FITS, fits, heightOf, readFits, samplesOf, strideOf } from "./fit.js";
 
 const FITS_LIMIT = 64 * 1024;
 const KEYS = 512;
@@ -23,15 +23,9 @@ function saveFits() {
 }
 
 function rowHeight(target: Element) {
-  const rows = [...target.querySelectorAll("tr")].slice(0, ROWS);
-  if (rows.length < 2) {
-    return null;
-  }
-  const heights = rows
-    .map((row) => row.getBoundingClientRect().height)
-    .toSorted((a, b) => a - b);
-  const middle = heights[Math.floor(heights.length / 2)] ?? 0;
-  return middle > 0 ? Math.round(middle * 10) / 10 : null;
+  const row =
+    target.querySelector(":scope tbody > tr") ?? target.querySelector("tr");
+  return row == null ? null : strideOf(samplesOf(row).slice(0, ROWS));
 }
 
 export function learn(key: string, target: Element, before: Before) {

@@ -6,8 +6,7 @@ type Fit = { pads: Array<[width: number, pad: number]>; item: number | null };
 
 type Plan = {
   shell: HTMLElement;
-  fit: Fit | undefined;
-  rows: Array<HTMLElement>;
+  rows: Array<[row: HTMLElement, item: number | null]>;
   pad: number;
   last: Element | null;
   display: string;
@@ -50,6 +49,24 @@ function isPair(entry: unknown): entry is [number, number] {
     Array.isArray(entry) &&
     entry.length === 2 &&
     entry.every((value) => Number.isFinite(value))
+  );
+}
+
+export function strideOf(rows: Array<Element>) {
+  const first = rows[0]?.getBoundingClientRect();
+  const last = rows.at(-1)?.getBoundingClientRect();
+  const stride =
+    first == null || last == null
+      ? 0
+      : rows.length > 1
+        ? (last.top - first.top) / (rows.length - 1)
+        : first.height;
+  return stride > 0 ? Math.round(stride * 10) / 10 : null;
+}
+
+export function samplesOf(rest: Element) {
+  return [...(rest.parentElement?.children ?? [])].filter(
+    (row) => row.localName === "tr" && !row.classList.contains("island-rest"),
   );
 }
 
@@ -102,10 +119,10 @@ function padFor(fit: Fit, width: number) {
   return best?.[1] ?? 0;
 }
 
-function apply({ shell, fit, rows, pad, last, display, padding }: Plan) {
-  if (fit?.item != null) {
-    for (const row of rows) {
-      row.style.setProperty("--island-item", `${String(fit.item)}px`);
+function apply({ shell, rows, pad, last, display, padding }: Plan) {
+  for (const [row, item] of rows) {
+    if (item != null) {
+      row.style.setProperty("--island-item", `${String(item)}px`);
     }
   }
   shell.dataset.islandPad = String(pad);
@@ -139,10 +156,13 @@ function flush() {
     const style = last == null ? null : getComputedStyle(last);
     plans.push({
       shell,
-      fit,
-      rows: [...shell.querySelectorAll<HTMLElement>(".island-rest")].filter(
-        (row) => getComputedStyle(row).getPropertyValue("--island-item") === "",
-      ),
+      rows: [...shell.querySelectorAll<HTMLElement>(".island-rest")]
+        .filter(
+          (row) =>
+            row.style.getPropertyValue("--island-item") !== "" ||
+            getComputedStyle(row).getPropertyValue("--island-item") === "",
+        )
+        .map((row) => [row, fit?.item ?? strideOf(samplesOf(row))]),
       pad: fit == null ? 0 : padFor(fit, widthOf(shell.parentElement ?? shell)),
       last,
       display: style?.display ?? "",
@@ -164,7 +184,7 @@ export function fitShell(shell: HTMLElement, key: string) {
     return;
   }
   readFits();
-  if (!fits.has(key)) {
+  if (!fits.has(key) && shell.querySelector(".island-rest") == null) {
     return;
   }
   queued.set(shell, key);

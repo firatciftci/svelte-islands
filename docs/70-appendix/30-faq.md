@@ -65,4 +65,4 @@ Content streamed into an [`Await`](../20-core-concepts/45-streaming.md) appears 
 
 ## How much JavaScript does it add?
 
-A SvelteKit page with one island ships about 14.1 KiB more gzipped JavaScript than the same page without it, and the Vite plugin adds about 1.4 KiB to every page, islands or not. `Island` alone is about 13.9 KiB, and every client export together is about 15.2 KiB. The code that learns skeletons and how far off they were loads only once an island's content has arrived. CI fails if those go over 14.2 KiB, 2 KiB, 13.9 KiB, and 15.2 KiB.
+A SvelteKit page with one island ships about 14.2 KiB more gzipped JavaScript than the same page without it, and the Vite plugin adds about 1.4 KiB to every page, islands or not. `Island` alone is about 14 KiB, and every client export together is about 15.3 KiB. The code that learns skeletons and how far off they were loads only once an island's content has arrived. CI fails if those go over 14.3 KiB, 2 KiB, 14 KiB, and 15.3 KiB.

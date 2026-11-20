@@ -27,7 +27,7 @@ import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
 import { coded } from "./errors.js";
 import Frame from "./frame.svelte";
-import { STREAM, SWAP } from "./inline.js";
+import { ROWS, STREAM, SWAP } from "./inline.js";
 import { isPackable, pack, plainKey } from "./pack.js";
 import {
   deserialize,
@@ -1573,6 +1573,9 @@ function injected(
     ...(found == null ? [] : swapped(found.early, nonce)),
     ...(found != null && found.streams.length > 0
       ? [`<script${attribute("nonce", nonce)}>${STREAM}</script>`]
+      : []),
+    ...(html.includes('<tr class="island-rest"')
+      ? [`<script${attribute("nonce", nonce)}>${ROWS}</script>`]
       : []),
     ...(shell?.head ?? []),
     ...(!isShell && found != null && found.statics > 0
