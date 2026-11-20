@@ -145,6 +145,7 @@ const requests = new WeakMap<
     shells: Array<Shell>;
     islands: number;
     statics: number;
+    prefixes: Map<string, number>;
     isHeaded: boolean;
     isPersonal: boolean;
     isStreamed: boolean;
@@ -315,6 +316,7 @@ function track(locals: object) {
       shells: [],
       islands: 0,
       statics: 0,
+      prefixes: new Map(),
       isHeaded: false,
       isPersonal: false,
       isStreamed: false,
@@ -782,7 +784,11 @@ function adopt(
   ) {
     return null;
   }
-  const prefix = `s${origin.hash.slice(0, 6).replaceAll("-", "_")}`;
+  const prefixes = track(event.locals).prefixes;
+  const base = `s${origin.hash.slice(0, 6).replaceAll("-", "_")}`;
+  const seen = prefixes.get(base) ?? 0;
+  prefixes.set(base, seen + 1);
+  const prefix = seen === 0 ? base : `${base}_${seen}`;
   let drawn: { result: string; reads: Set<Part> } | null = null;
   const draw = () =>
     (drawn ??= reading(() =>
