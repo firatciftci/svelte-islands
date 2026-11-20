@@ -122,4 +122,4 @@ export default defineConfig({
 });
 ```
 
-With it off, every component compiles as an ordinary component, and islands are never inferred as `hydrate="never"`.
+With it off, every component compiles as an ordinary component, and an island that renders a component is no longer inferred as `hydrate="never"` (an island made only of plain markup still is).
