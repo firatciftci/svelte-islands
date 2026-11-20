@@ -1,11 +1,14 @@
 import type { Attachment } from "svelte/attachments";
+import { version as kitVersion } from "$app/env";
 import { untrack } from "svelte";
 import { on } from "svelte/events";
 import type { Fresh, Strategy } from "./part.js";
 import { arrivals } from "./arrivals.svelte.js";
 import { coded } from "./errors.js";
+import { boxes, fitShell, isCurrent } from "./fit.js";
 import { emit, isObserved } from "./observe.js";
 import { deserialize, onArrival, Part, quietly, settings } from "./part.js";
+import { nearest, sized } from "./sizes.js";
 
 const BUDGET = 64 * 1024 ** 2;
 const MARGIN = "320px";
@@ -32,8 +35,10 @@ export class Gone extends Error {}
 
 const values = new Map<string, { value: unknown; bytes: number }>();
 const pending = new Map<string, Promise<unknown>>();
-const skeletons = new Map<string, string>();
-const saved = new Map<string, string>();
+type Shape = { html: string; version: string | null };
+
+const skeletons = new Map<string, Shape>();
+const saved = new Map<string, Shape>();
 const claimed = new WeakSet<Element>();
 const refreshed = new Set<string>();
 const watched = new Map<Element, Set<() => void>>();
@@ -613,21 +618,42 @@ export function isFirstGone(hash: string) {
   return true;
 }
 
-function merge(found: unknown, into: Map<string, string>) {
-  if (typeof found !== "object" || found == null) {
+function built() {
+  const kit: unknown = kitVersion;
+  return settings.version ?? (typeof kit === "string" ? kit : "");
+}
+
+function usable(shapes: Map<string, Shape>, key: string) {
+  const found = shapes.get(key);
+  if (found == null) {
     return;
   }
-  for (const [key, html] of Object.entries(found)) {
-    if (typeof html === "string") {
-      into.set(key, html);
+  if (found.version !== built()) {
+    if (!isCurrent(found.html)) {
+      shapes.delete(key);
+      return;
     }
+    found.version = built();
   }
+  return found.html;
 }
 
 async function fetchShapes() {
   const response = await fetch(`${settings.prefix}${SHAPES}`);
-  if (response.ok) {
-    merge(await response.json(), skeletons);
+  if (!response.ok) {
+    return;
+  }
+  const found: unknown = await response.json();
+  const shapes: unknown = Reflect.get(new Object(found), "shapes");
+  if (typeof shapes !== "object" || shapes == null) {
+    return;
+  }
+  const older: unknown = Reflect.get(new Object(found), "older");
+  const stale = new Set(Array.isArray(older) ? older : []);
+  for (const [key, html] of Object.entries(shapes)) {
+    if (typeof html === "string" && skeletons.get(key)?.version !== built()) {
+      skeletons.set(key, { html, version: stale.has(key) ? null : built() });
+    }
   }
 }
 
@@ -720,14 +746,15 @@ export function claim(part: Part, key: string): Claimed | null {
     const found = element.dataset.islandState;
     if (isClaimable(found)) {
       claimed.add(element);
-      const skeleton = element.querySelector(":scope > .island-shell");
+      const skeleton = element.querySelector<HTMLElement>(
+        ":scope > .island-shell",
+      );
       if (
         found !== "static" &&
         skeleton != null &&
-        skeleton.querySelector(":scope > .island-fallback") == null &&
-        !skeletons.has(key)
+        skeleton.querySelector(":scope > .island-fallback") == null
       ) {
-        skeletons.set(key, skeleton.getHTML());
+        keepClaimed(skeleton, part, key);
       }
       return {
         state: found,
@@ -741,40 +768,86 @@ export function claim(part: Part, key: string): Claimed | null {
   return null;
 }
 
+function keepClaimed(skeleton: HTMLElement, part: Part, key: string) {
+  const own = sized(key, part.bytes);
+  if (skeleton.dataset.islandOlder != null && !isCurrent(skeleton.getHTML())) {
+    delete skeleton.dataset.islandOlder;
+    skeleton.innerHTML = skeletonOf(key, part.bytes) ?? fallback(part.bytes);
+  } else if (skeletons.get(own)?.version !== built()) {
+    skeletons.set(own, { html: skeleton.getHTML(), version: built() });
+  }
+  fitShell(skeleton, own);
+}
+
 function read() {
   if (typeof document === "undefined" || state.isRead) {
     return;
   }
   state.isRead = true;
   try {
-    merge(JSON.parse(localStorage.getItem(SAVED) ?? "null"), saved);
+    const parsed: unknown = JSON.parse(localStorage.getItem(SAVED) ?? "null");
+    if (typeof parsed !== "object" || parsed == null) {
+      return;
+    }
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (
+        Array.isArray(entry) &&
+        typeof entry[0] === "string" &&
+        typeof entry[1] === "string"
+      ) {
+        saved.set(key, { html: entry[0], version: entry[1] });
+      }
+    }
   } catch {
     saved.clear();
   }
 }
 
-function save(key: string, html: string) {
-  saved.set(key, html);
-  try {
-    const text = JSON.stringify(Object.fromEntries(saved));
-    if (text.length <= SAVED_LIMIT) {
-      localStorage.setItem(SAVED, text);
-    }
-  } catch {
-    saved.delete(key);
-  }
+function savedText() {
+  return JSON.stringify(
+    Object.fromEntries(
+      saved
+        .entries()
+        .map(([key, found]) => [key, [found.html, found.version ?? ""]]),
+    ),
+  );
 }
 
-export function skeletonOf(key: string) {
+function storeSaved() {
+  try {
+    let text = savedText();
+    while (text.length > SAVED_LIMIT && saved.size > 1) {
+      const oldest = saved.keys().next();
+      if (oldest.done === true) {
+        break;
+      }
+      saved.delete(oldest.value);
+      text = savedText();
+    }
+    localStorage.setItem(SAVED, text);
+  } catch {}
+}
+
+function save(key: string, html: string) {
+  saved.delete(key);
+  saved.set(key, { html, version: built() });
+  storeSaved();
+}
+
+export function skeletonOf(key: string, bytes: number | null = null) {
   read();
-  return skeletons.get(key) ?? saved.get(key) ?? null;
+  return (
+    nearest((near) => usable(skeletons, near), key, bytes) ??
+    nearest((near) => usable(saved, near), key, bytes) ??
+    null
+  );
 }
 
 const WIDTHS = [48, 41, 45, 33, 47, 38, 29, 44];
 
 export function fallback(bytes: number, reserve?: string) {
   if (reserve != null) {
-    return `<div class="island-fallback"><span class="island-media" style="block-size:${reserve}"></span></div>`;
+    return `<div class="island-fallback"><span class="island-media" style="block-size:${reserve.replaceAll(/[\\"&;<>]/gu, "")}"></span></div>`;
   }
   const lines = Math.min(12, Math.max(3, Math.round(Math.log2(bytes / 512))));
   const bones = Array.from(
@@ -815,15 +888,24 @@ export async function shaper() {
 async function learnFrom(key: string, element: Element) {
   const shape = await shaper();
   const shaped = shape(element);
-  if (shaped != null && shaped !== "" && !skeletons.has(key)) {
-    skeletons.set(key, shaped);
+  if (
+    shaped != null &&
+    shaped !== "" &&
+    skeletons.get(key)?.version !== built()
+  ) {
+    skeletons.set(key, { html: shaped, version: built() });
     save(key, shaped);
   }
 }
 
-export function capture(key: string, element: Element) {
+export function capture(
+  name: string,
+  element: Element,
+  bytes: number | null = null,
+) {
   read();
-  if (skeletons.has(key)) {
+  const key = sized(name, bytes);
+  if (skeletons.get(key)?.version === built()) {
     return nothing;
   }
   let wait = RETRY;
@@ -856,20 +938,6 @@ export function capture(key: string, element: Element) {
  */
 export function learn(name: string): Attachment {
   return (element: Element) => capture(name, element);
-}
-
-export function boxes(element: Element): Array<Element> {
-  return getComputedStyle(element).display === "contents"
-    ? [...element.children].flatMap((child) => boxes(child))
-    : [element];
-}
-
-export function heightOf(element: Element) {
-  const rects = boxes(element).map((box) => box.getBoundingClientRect());
-  return rects.length === 0
-    ? 0
-    : Math.max(...rects.map(({ bottom }) => bottom)) -
-        Math.min(...rects.map(({ top }) => top));
 }
 
 function observerOf(margin: string) {
@@ -1338,3 +1406,5 @@ export function keepFields(element: Element) {
     }
   };
 }
+
+export { boxes, heightOf } from "./fit.js";

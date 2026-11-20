@@ -36,10 +36,34 @@ tbody.island {
   block-size: calc(var(--island-rest) * var(--island-item, 2em));
 }
 
-:is(.island-skeleton, .island-shell) .island-bone {
-  display: inline-block;
+:where(.island-skeleton, .island-shell) :where(.island-bone) {
+  color: transparent;
+  background: linear-gradient(
+      var(--island-bone, color-mix(in oklab, currentcolor 12%, transparent)),
+      var(--island-bone, color-mix(in oklab, currentcolor 12%, transparent))
+    )
+    center / 100% 0.7em no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+:where(.island-skeleton, .island-shell) :where(.island-bone)::before {
+  content: attr(data-fill);
+}
+
+:where(.island-skeleton, .island-shell) :where(.island-line) {
+  display: block;
   inline-size: min(calc(var(--n, 12) * 0.55em), 100%);
-  block-size: 0.75em;
+  block-size: 0.85em;
+  margin-block: 0.7em;
+  border-radius: var(--island-radius, 0.25em);
+  background: var(
+    --island-bone,
+    color-mix(in oklab, currentcolor 12%, transparent)
+  );
+}
+
+:where(.island-skeleton, .island-shell) :where(.island-media) {
   vertical-align: middle;
   border-radius: var(--island-radius, 0.25em);
   background: var(
@@ -48,24 +72,17 @@ tbody.island {
   );
 }
 
-:is(.island-skeleton, .island-shell) .island-line {
-  display: block;
-  block-size: 0.85em;
-  margin-block: 0.7em;
-}
-
-:is(.island-skeleton, .island-shell) .island-media {
-  display: block;
+:where(.island-skeleton, .island-shell) :where(span.island-media) {
+  display: inline-block;
+  inline-size: var(--island-width, 100%);
   max-inline-size: 100%;
+  block-size: var(--island-height, auto);
   min-block-size: 1em;
-  border-radius: var(--island-radius, 0.25em);
-  background: var(
-    --island-bone,
-    color-mix(in oklab, currentcolor 12%, transparent)
-  );
+  aspect-ratio: var(--island-ratio, auto);
 }
 
-:is(.island-skeleton, .island-shell) :is(button, input, select, textarea) {
+:where(.island-skeleton, .island-shell)
+  :where(button, input, select, textarea) {
   color: transparent;
 }
 

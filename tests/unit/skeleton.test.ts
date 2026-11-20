@@ -37,6 +37,24 @@ describe("skeletonize", () => {
     ["a quoted semicolon", `<div style='--name:"a;b:${secret}"'>x</div>`],
     ["svg text", `<svg viewBox="0 0 1 1"><text>${secret}</text></svg>`],
     ["svg title", `<svg viewBox="0 0 1 1"><title>${secret}</title></svg>`],
+    ["a data attribute's name", `<div data-qzsecret="">x</div>`],
+    ["a state attribute's value", `<div data-variant="${secret}">x</div>`],
+    ["an aria state's value", `<div aria-expanded="${secret}">x</div>`],
+    ["an input type", `<input type="${secret}">`],
+    ["a letters-only type", `<input type="qzsecret">`],
+    ["a language", `<p lang="en-${secret}">x</p>`],
+    ["a direction", `<p dir="${secret}">x</p>`],
+    ["a hidden input", `<input type="hidden" class="${secret}">`],
+    ["hidden content", `<div hidden><p class="${secret}">x</p></div>`],
+    [
+      "content hidden by style",
+      `<div style="display: none"><p class="${secret}">x</p></div>`,
+    ],
+    ["a width that isn't a size", `<img width="${secret}" height="2">`],
+    [
+      "a picture source",
+      `<picture><source srcset="/${secret}.webp"><img src="/a.png"></picture>`,
+    ],
   ])("never carries %s", (_, html) => {
     expect(skeletonize(`<div>${html}</div>`) ?? "").not.toContain(secret);
   });
@@ -116,6 +134,128 @@ describe("skeletonize", () => {
     expect(skeletonize(`<div class="a>b"><p>text</p></div>`)).toContain(
       'class="a>b"',
     );
+  });
+});
+
+describe("text", () => {
+  function fillOf(html: string) {
+    return /data-fill="([^"]*)"/u.exec(skeletonize(html) ?? "")?.[1] ?? "";
+  }
+
+  it("fills as many characters as the text had, in words, so it wraps like the text", () => {
+    const fill = fillOf(`<p>${"harbor ".repeat(30)}</p>`);
+    expect(fill.length).toBeGreaterThan(180);
+    expect(fill.length).toBeLessThanOrEqual(210);
+    expect(fill).toMatch(/^(?:x{1,5} )+x{1,5}$/u);
+  });
+
+  it("caps the filler, so a long article stays small", () => {
+    expect(fillOf(`<p>${"a".repeat(5000)}</p>`).length).toBeLessThanOrEqual(
+      600,
+    );
+  });
+
+  it("counts wide characters twice", () => {
+    expect(fillOf("<p>東京都の天気</p>").length).toBe(
+      fillOf("<p>abcdefghijkl</p>").length,
+    );
+  });
+
+  it("puts the filler in an attribute, never in the text", () => {
+    const shaped = skeletonize("<p>Hello there</p>") ?? "";
+    expect(shaped).toMatch(
+      /<span class="island-bone" data-fill="[x ]+"><\/span>/u,
+    );
+  });
+});
+
+describe("media", () => {
+  it("keeps an image's ratio and width, but not its source", () => {
+    const shaped = skeletonize(
+      '<div><img src="/a.png" width="400" height="200" alt="A"></div>',
+    );
+    expect(shaped).toBe(
+      '<div><span class="island-media" style="--island-ratio:400/200;--island-width:400px"></span></div>',
+    );
+  });
+
+  it("sizes a picture from the image inside it", () => {
+    expect(
+      skeletonize(
+        '<div><picture><source srcset="/a.webp"><img src="/a.png" width="16" height="9"></picture></div>',
+      ),
+    ).toContain("--island-ratio:16/9;--island-width:16px");
+  });
+
+  it("keeps an inline icon an icon, so it doesn't break the line", () => {
+    const shaped = skeletonize(
+      '<button><svg viewBox="0 0 24 24" width="16" height="16"><path d="M0 0"/></svg> Save</button>',
+    );
+    expect(shaped).toContain(
+      '<svg viewbox="0 0 24 24" width="16" height="16" class="island-media"></svg>',
+    );
+    expect(shaped).not.toContain("<path");
+  });
+
+  it("keeps a canvas's size", () => {
+    expect(
+      skeletonize('<div><canvas width="300" height="150"></canvas></div>'),
+    ).toBe(
+      '<div><canvas width="300" height="150" class="island-media"></canvas></div>',
+    );
+  });
+});
+
+describe("structure", () => {
+  it("leaves hidden content out", () => {
+    const shaped = skeletonize(
+      '<div><div hidden><p>a</p></div><div style="display:none"><p>b</p></div><p>c</p></div>',
+    );
+    expect(shaped?.match(/island-bone/gu)).toHaveLength(1);
+  });
+
+  it("keeps the direction and language of the text", () => {
+    expect(skeletonize('<p dir="rtl" lang="ar">مرحبا</p>')).toMatch(
+      /^<p dir="rtl" lang="ar">/u,
+    );
+  });
+
+  it("keeps the columns of a table", () => {
+    expect(
+      skeletonize(
+        '<table><colgroup><col span="2" style="inline-size:40%"><col></colgroup><tr><td>a</td></tr></table>',
+      ),
+    ).toContain(
+      '<colgroup><col span="2" style="inline-size:40%"><col></colgroup>',
+    );
+  });
+
+  it("keeps controls that have no text around them", () => {
+    const shaped = skeletonize(
+      '<div><div><input type="search"></div><hr><progress max="100"></progress><button class="close"></button></div>',
+    );
+    expect(shaped).toContain('<input type="search" disabled tabindex="-1">');
+    expect(shaped).toContain("<hr>");
+    expect(shaped).toContain("<progress></progress>");
+    expect(shaped).toContain('<button class="close" disabled tabindex="-1">');
+  });
+
+  it("keeps the state attributes that styles select on", () => {
+    const shaped = skeletonize(
+      '<div data-state="open" aria-expanded="true" data-side="left" data-headlessui-state="open active" role="tablist" data-user="alice" data-alice-state="open" data-island="x" data-svelte-h="y">x</div>',
+    );
+    expect(shaped).toMatch(
+      /^<div data-state="open" aria-expanded="true" data-side="left" data-headlessui-state="open active" role="tablist">/u,
+    );
+    expect(shaped).not.toContain("alice");
+    expect(shaped).not.toContain("data-island");
+    expect(shaped).not.toContain("data-svelte");
+  });
+
+  it("keeps an open disclosure open", () => {
+    expect(
+      skeletonize("<details open><summary>a</summary>b</details>"),
+    ).toMatch(/^<details open>/u);
   });
 });
 

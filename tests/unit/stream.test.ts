@@ -3,6 +3,8 @@ import type { Snippet } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PartModule from "#lib/part.js";
 import type * as ServerModule from "#lib/server.js";
+import type { Store } from "#lib/server.js";
+import { sized } from "#lib/sizes.js";
 
 const ORIGIN = "https://site.test";
 const NONCE = "n0nce";
@@ -31,7 +33,11 @@ describe("streamed islands", () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     vi.resetModules();
-    vi.doMock("$app/env", () => ({ dev: false, building: false }));
+    vi.doMock("$app/env", () => ({
+      dev: false,
+      building: false,
+      version: "test",
+    }));
     server = await import("#lib/server.js");
     part = await import("#lib/part.js");
     ({ enter } = await import("../stubs/server.js"));
@@ -41,7 +47,11 @@ describe("streamed islands", () => {
     slow = component.slow;
   });
 
-  function island(name: string, value: Record<string, unknown>) {
+  function island(
+    name: string,
+    value: Record<string, unknown>,
+    reserve: string | null = null,
+  ) {
     const made = server.part(name, value);
     const adopted = part
       .scope()
@@ -52,6 +62,7 @@ describe("streamed islands", () => {
         as: "div",
         body: slow,
         className: null,
+        reserve,
         why: null,
         module: null,
         hydrate: null,
@@ -72,13 +83,15 @@ describe("streamed islands", () => {
       streamTimeout = 1000,
       type = "text/html",
       body,
+      store,
     }: {
       streamTimeout?: number;
       type?: string;
       body?: (html: string) => BodyInit;
+      store?: Store;
     } = {},
   ) {
-    const handler = server.islandsHandle({ streamTimeout });
+    const handler = server.islandsHandle({ streamTimeout, store });
     const event = eventFor("/page");
     enter(event);
     const inner = fill();
@@ -112,6 +125,55 @@ describe("streamed islands", () => {
       }))
       .toArray();
   }
+
+  it("holds the room it's given until it has seen the island", async () => {
+    const value = { text: "slow", delay: 0 };
+    let first = "";
+    await (
+      await respond(() => (first = island("slow", value, "12rem")))
+    ).text();
+    expect(first).toContain('style="block-size:12rem"');
+    let second = "";
+    await (
+      await respond(() => (second = island("slow", value, "12rem")))
+    ).text();
+    expect(second).not.toContain("block-size:12rem");
+    expect(second).toContain("island-bone");
+  });
+
+  it("marks a skeleton from an older build, so the browser can check it", async () => {
+    const value = { text: "slow", delay: 0 };
+    const held = new Map<string, string>();
+    const store: Store = {
+      get: async (key) => held.get(key) ?? null,
+      set: async (key, text) => {
+        held.set(key, text);
+      },
+    };
+    enter(eventFor("/page"));
+    const { bytes } = server.part("slow", value);
+    held.set("skeleton-names", JSON.stringify(["slow"]));
+    held.set(
+      "skeletons:slow",
+      JSON.stringify({
+        [sized("slow", bytes)]: {
+          html: '<p class="svelte-0ld0ne"></p>',
+          version: "old",
+        },
+      }),
+    );
+    await server.islandsHandle({ store })({
+      event: eventFor("/_parts/skeletons.json"),
+      resolve: async () => new Response(""),
+    });
+    let html = "";
+    await (
+      await respond(() => (html = island("slow", value)), { store })
+    ).text();
+    expect(html).toContain(
+      '<div class="island-shell" data-island-older aria-hidden="true"><p class="svelte-0ld0ne"></p></div>',
+    );
+  });
 
   it("sends a skeleton in place, then each island's HTML after the page as it finishes", async () => {
     let first = "";

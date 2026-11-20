@@ -19,6 +19,7 @@
   import { flushSync, getAllContexts, onMount, untrack } from "svelte";
   import type { Adopted, Part, Render, Strategy } from "./part.js";
   import type { Body, Chunk, Control, Wake } from "./wake.js";
+  import { fitShell } from "./fit.js";
   import Frame from "./frame.svelte";
   import { scope as serverScope } from "./part.js";
   import {
@@ -39,6 +40,7 @@
     watch,
     whenWanted,
   } from "./runtime.js";
+  import { sized } from "./sizes.js";
   import {
     awaken,
     codeOf,
@@ -65,6 +67,7 @@
     failed,
     class: className,
     as = "div",
+    reserve,
   }: {
     /** The value to render, made with `part()` on the server. */
     part: Part<T>;
@@ -104,6 +107,12 @@
      * time. A `tbody` needs its rows in the page, so it needs `render="server"`.
      */
     as?: "div" | "tbody";
+    /**
+     * The height to hold while the island waits, before a skeleton has been
+     * learned, as a CSS length. Set it close to the content's height, so that a
+     * first visit doesn't jump.
+     */
+    reserve?: string;
   } = $props();
 
   const context = getAllContexts();
@@ -143,6 +152,7 @@
       render: mode,
       reveal: revealOn,
       as,
+      reserve: reserve ?? null,
       module: moduleId ?? null,
       className: className ?? null,
       why: why ?? null,
@@ -198,7 +208,7 @@
     className == null ? "island" : `island ${className}`,
   );
   const control: Control = { rouse: () => {} };
-  const meter = measurer(origin);
+  const meter = measurer(origin, first);
 
   function retry() {
     failure = null;
@@ -298,7 +308,7 @@
   function learn(target: HTMLElement) {
     if (current != null && body != null) {
       meter.revealed(target);
-      return capture(key, target);
+      return capture(key, target, part.bytes);
     }
     empty = target;
   }
@@ -373,9 +383,15 @@
       <button class="island-retry" type="button" onclick={retry}>Retry</button>
     {/if}
   {:else}
-    <div class="island-shell" aria-hidden="true">
+    <div
+      class="island-shell"
+      aria-hidden="true"
+      {@attach (shell: HTMLElement) => {
+        fitShell(shell, sized(key, part.bytes));
+      }}
+    >
       <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-      {@html skeletonOf(key) ?? fallback(part.bytes)}
+      {@html skeletonOf(key, part.bytes) ?? fallback(part.bytes, reserve)}
     </div>
   {/if}
 {/snippet}

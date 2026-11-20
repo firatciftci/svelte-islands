@@ -184,22 +184,234 @@ const DROPPED = new Set([
 
 const MEDIA = new Set(["svg", "canvas", "math", "video", "iframe", "picture"]);
 
+const NATIVE_MEDIA = new Set(["svg", "canvas"]);
+
+const BOXES = new Set([
+  "col",
+  "hr",
+  "input",
+  "select",
+  "textarea",
+  "button",
+  "progress",
+  "meter",
+]);
+
 const CONTROLS = new Set(["button", "input", "select", "textarea"]);
 
-const KEPT = new Set([
-  "class",
-  "style",
-  "width",
-  "height",
-  "viewbox",
-  "colspan",
-  "rowspan",
-  "open",
-  "type",
-  "size",
-  "cols",
-  "rows",
+const NUMBER = /^\d{1,5}(?:\.\d{1,4})?(?:%|px)?$/u;
+
+const KEPT = new Map<string, RegExp | null>([
+  ["class", null],
+  ["style", null],
+  ["width", NUMBER],
+  ["height", NUMBER],
+  ["viewbox", /^[-\d.,\se]{1,64}$/iu],
+  ["colspan", NUMBER],
+  ["rowspan", NUMBER],
+  ["span", NUMBER],
+  ["size", NUMBER],
+  ["cols", NUMBER],
+  ["rows", NUMBER],
+  ["open", null],
+  [
+    "type",
+    /^(?:text|search|email|url|tel|password|number|range|date|time|datetime-local|month|week|color|checkbox|radio|file|submit|reset|button|image|[1aAiI])$/u,
+  ],
+  ["dir", /^(?:ltr|rtl|auto)$/iu],
+  ["lang", /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/iu],
 ]);
+
+const BOOLEAN = new Set(["open"]);
+
+const STATE_NAME =
+  /^(?:aria-([a-z]+)|data-(?:(?:headlessui|radix|reach|bits|melt)-)?([a-z]+))$/u;
+
+const STATE_NAMES = new Set([
+  "active",
+  "align",
+  "busy",
+  "checked",
+  "current",
+  "density",
+  "direction",
+  "disabled",
+  "expanded",
+  "hidden",
+  "highlighted",
+  "invalid",
+  "kind",
+  "layout",
+  "loading",
+  "mode",
+  "open",
+  "orientation",
+  "placement",
+  "position",
+  "pressed",
+  "readonly",
+  "required",
+  "selected",
+  "side",
+  "size",
+  "sort",
+  "state",
+  "status",
+  "theme",
+  "tone",
+  "variant",
+]);
+
+const STATE_VALUES = new Set([
+  "",
+  "true",
+  "false",
+  "mixed",
+  "on",
+  "off",
+  "open",
+  "opened",
+  "closed",
+  "checked",
+  "unchecked",
+  "indeterminate",
+  "selected",
+  "unselected",
+  "active",
+  "inactive",
+  "enabled",
+  "disabled",
+  "expanded",
+  "collapsed",
+  "visible",
+  "hidden",
+  "horizontal",
+  "vertical",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "start",
+  "end",
+  "center",
+  "stretch",
+  "baseline",
+  "before",
+  "after",
+  "inline",
+  "block",
+  "page",
+  "step",
+  "location",
+  "date",
+  "time",
+  "ascending",
+  "descending",
+  "none",
+  "other",
+  "loading",
+  "idle",
+  "pending",
+  "ready",
+  "error",
+  "success",
+  "warning",
+  "info",
+  "danger",
+  "destructive",
+  "default",
+  "primary",
+  "secondary",
+  "tertiary",
+  "outline",
+  "ghost",
+  "link",
+  "muted",
+  "accent",
+  "neutral",
+  "subtle",
+  "solid",
+  "soft",
+  "plain",
+  "xs",
+  "sm",
+  "md",
+  "lg",
+  "xl",
+  "small",
+  "medium",
+  "large",
+  "compact",
+  "comfortable",
+  "dense",
+  "light",
+  "dark",
+  "auto",
+  "delayed-open",
+  "instant-open",
+  "entering",
+  "exiting",
+  "valid",
+  "invalid",
+  "grid",
+  "list",
+  "row",
+  "column",
+  "ltr",
+  "rtl",
+]);
+
+const ROLES = new Set([
+  "alert",
+  "article",
+  "banner",
+  "button",
+  "cell",
+  "checkbox",
+  "columnheader",
+  "combobox",
+  "complementary",
+  "dialog",
+  "figure",
+  "grid",
+  "gridcell",
+  "group",
+  "heading",
+  "img",
+  "link",
+  "list",
+  "listbox",
+  "listitem",
+  "menu",
+  "menubar",
+  "menuitem",
+  "navigation",
+  "none",
+  "option",
+  "presentation",
+  "progressbar",
+  "radio",
+  "radiogroup",
+  "region",
+  "row",
+  "rowgroup",
+  "rowheader",
+  "search",
+  "separator",
+  "slider",
+  "status",
+  "switch",
+  "tab",
+  "table",
+  "tablist",
+  "tabpanel",
+  "toolbar",
+  "tooltip",
+  "tree",
+  "treeitem",
+]);
+
+const OWN = /^data-(?:island|svelte)/u;
 
 const PAINT = /color|background|fill|stroke|shadow|outline|border-image/u;
 
@@ -234,7 +446,15 @@ const BUDGET = 12 * 1024;
 
 const SLACK = 64;
 
-const SHOWN = "svg, canvas, math, video, iframe, picture, img";
+const SHOWN =
+  "svg, canvas, math, video, iframe, picture, img, col, hr, input, select, textarea, button, progress, meter";
+
+const FILL_LIMIT = 600;
+
+const WORD = 5;
+
+const WIDE =
+  /[\u{1100}-\u{115F}\u{2E80}-\u{A4CF}\u{AC00}-\u{D7A3}\u{F900}-\u{FAFF}\u{FE30}-\u{FE4F}\u{FF00}-\u{FF60}\u{FFE0}-\u{FFE6}]/u;
 
 const ENTITIES: Record<string, string> = {
   amp: "&",
@@ -289,8 +509,25 @@ type Parsed = {
   isFilled: boolean;
 };
 
+function isHidden(attributes: ReadonlyArray<[string, string]>) {
+  return attributes.some(
+    ([name, value]) =>
+      name === "hidden" ||
+      (name === "type" && value.trim().toLowerCase() === "hidden") ||
+      (name === "style" && /(?:^|;)\s*display\s*:\s*none\b/iu.test(value)),
+  );
+}
+
+function isBox(tag: string) {
+  return MEDIA.has(tag) || tag === "img" || BOXES.has(tag);
+}
+
 function hasContent(node: Parsed): boolean {
-  let isFilled = MEDIA.has(node.tag) || node.tag === "img";
+  if (isHidden(node.attributes)) {
+    node.isFilled = false;
+    return false;
+  }
+  let isFilled = isBox(node.tag);
   for (const child of node.children) {
     const isShown =
       typeof child === "string" ? child.trim() !== "" : hasContent(child);
@@ -353,31 +590,78 @@ function restyle(style: string) {
     .join(";");
 }
 
-function aspect(element: Branch) {
-  const box = read(element, "viewbox")
-    ?.trim()
-    .split(/[\s,]+/u);
-  const width = Number(box?.[2] ?? read(element, "width"));
-  const height = Number(box?.[3] ?? read(element, "height"));
-  return width > 0 && height > 0 ? `aspect-ratio:${width}/${height}` : null;
+function dimension(element: Branch, name: string) {
+  const value = read(element, name);
+  const found = value == null ? NaN : Number(value.replace(/px$/u, ""));
+  return Number.isFinite(found) && found > 0 && found < 100_000 ? found : null;
 }
 
-function open(element: Branch, tag: string, extra: Array<string> = []) {
+function sizing(source: Branch) {
+  const width = dimension(source, "width");
+  const height = dimension(source, "height");
+  const styles: Array<string> = [];
+  if (width != null && height != null) {
+    styles.push(`--island-ratio:${width}/${height}`);
+  }
+  if (width != null && !(read(source, "width") ?? "").endsWith("%")) {
+    styles.push(`--island-width:${width}px`);
+  } else if (height != null && width == null) {
+    styles.push(`--island-height:${height}px`);
+  }
+  return styles;
+}
+
+function isState(name: string, value: string) {
+  if (name === "role") {
+    return ROLES.has(value);
+  }
+  const found = STATE_NAME.exec(name);
+  const tokens = value.trim().split(/\s+/u);
+  return (
+    found != null &&
+    !OWN.test(name) &&
+    STATE_NAMES.has(found[1] ?? found[2] ?? "") &&
+    tokens.length <= 4 &&
+    tokens.every((token) => STATE_VALUES.has(token))
+  );
+}
+
+function kept(name: string, value: string, isSized: boolean) {
+  if (!KEPT.has(name)) {
+    return isState(name, value);
+  }
+  if (!isSized && (name === "width" || name === "height")) {
+    return false;
+  }
+  const pattern = KEPT.get(name);
+  return pattern == null || pattern.test(value);
+}
+
+function open(
+  element: Branch,
+  tag: string,
+  extra: Array<string> = [],
+  added: Array<string> = [],
+) {
   const parts = [tag];
   const styles: Array<string> = [];
   const classes = [...extra];
+  const isSized = tag === element.tag;
   for (const [name, value] of element.attributes) {
-    if (!KEPT.has(name)) {
+    if (!kept(name, value, isSized)) {
       continue;
     }
     if (name === "class") {
       classes.unshift(value);
     } else if (name === "style") {
       styles.push(restyle(value));
+    } else if (value === "" || BOOLEAN.has(name)) {
+      parts.push(name);
     } else {
-      parts.push(value === "" ? name : `${name}="${escape(value)}"`);
+      parts.push(`${name}="${escape(value)}"`);
     }
   }
+  styles.push(...added);
   if (classes.length > 0) {
     parts.push(`class="${escape(classes.join(" ").trim())}"`);
   }
@@ -402,6 +686,25 @@ function isFull(out: Out) {
   return out.size > out.cap;
 }
 
+function widthOf(text: string) {
+  let width = 0;
+  for (const character of text) {
+    width += WIDE.test(character) ? 2 : 1;
+    if (width >= FILL_LIMIT) {
+      return FILL_LIMIT;
+    }
+  }
+  return width;
+}
+
+function filler(width: number) {
+  const words: Array<string> = [];
+  for (let left = width; left > 0; left -= WORD + 1) {
+    words.push("x".repeat(Math.min(WORD, left)));
+  }
+  return words.join(" ");
+}
+
 function text(node: string, out: Out) {
   const spaced = node.replaceAll(/\s+/gu, " ");
   const trimmed = spaced.trim();
@@ -413,29 +716,24 @@ function text(node: string, out: Out) {
   }
   put(
     out,
-
-    `${spaced.startsWith(" ") ? " " : ""}<span class="island-bone" style="--n:${Math.min(trimmed.length, 48)}"></span>${spaced.endsWith(" ") ? " " : ""}`,
+    `${spaced.startsWith(" ") ? " " : ""}<span class="island-bone" data-fill="${filler(widthOf(trimmed))}"></span>${spaced.endsWith(" ") ? " " : ""}`,
   );
 }
 
-function media(node: Branch) {
-  if (node.tag === "img") {
-    return `${open(node, "span", ["island-media"])}</span>`;
+function firstImage(node: Branch) {
+  for (const child of node.children) {
+    if (typeof child !== "string" && child.tag === "img") {
+      return child;
+    }
   }
-  const ratio = aspect(node);
-  const styles = node.attributes
-    .filter(([name]) => name === "style")
-    .map(([, value]) => value);
-  const element: Branch = {
-    ...node,
-    attributes: [
-      ...node.attributes.filter(([name]) => name !== "style"),
-      ["style", [...styles, ratio ?? ""].join(";")],
-    ],
-  };
-  return node.tag === "svg" || node.tag === "canvas"
-    ? `${open(element, node.tag, ["island-media"])}</${node.tag}>`
-    : `${open(element, "span", ["island-media"])}</span>`;
+}
+
+function media(node: Branch) {
+  if (NATIVE_MEDIA.has(node.tag)) {
+    return `${open(node, node.tag, ["island-media"])}</${node.tag}>`;
+  }
+  const source = node.tag === "picture" ? (firstImage(node) ?? node) : node;
+  return `${open(node, "span", ["island-media"], sizing(source))}</span>`;
 }
 
 function read(element: Branch, name: string) {
@@ -487,7 +785,12 @@ function emit(node: Twig, limit: number, out: Out) {
     text(node, out);
     return;
   }
-  if (DROPPED.has(node.tag) || isOutline(node) || isSkipped(node)) {
+  if (
+    DROPPED.has(node.tag) ||
+    isOutline(node) ||
+    isSkipped(node) ||
+    isHidden(node.attributes)
+  ) {
     return;
   }
   if (MEDIA.has(node.tag) || node.tag === "img") {
@@ -509,7 +812,7 @@ function emit(node: Twig, limit: number, out: Out) {
 }
 
 function grow(element: Element): Branch {
-  return {
+  const branch: Branch = {
     tag: element.localName,
     attributes: Array.from(element.attributes, ({ name, value }) => [
       name.toLowerCase(),
@@ -517,12 +820,33 @@ function grow(element: Element): Branch {
     ]),
     children: twigs(element),
     get isFilled() {
-      return (
-        element.textContent.trim() !== "" ||
-        element.querySelector(SHOWN) != null
-      );
+      if (
+        element.querySelector("[hidden], [style*='display'], [type]") == null
+      ) {
+        return (
+          element.textContent.trim() !== "" ||
+          element.querySelector(SHOWN) != null
+        );
+      }
+      return isShown(branch);
     },
   };
+  return branch;
+}
+
+function isShown(branch: Branch): boolean {
+  if (isHidden(branch.attributes)) {
+    return false;
+  }
+  if (isBox(branch.tag)) {
+    return true;
+  }
+  for (const child of branch.children) {
+    if (typeof child === "string" ? child.trim() !== "" : isShown(child)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function twigs(element: Element): Iterable<Twig> {

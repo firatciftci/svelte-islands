@@ -13,6 +13,7 @@ import { outline, skeletonize } from "#lib/skeleton.js";
 
 const RUNS = Number(process.env.FUZZ_RUNS ?? 300);
 const SECRET = "zq9secret";
+const WORD_SECRET = "qzsecret";
 
 usePacker(
   (value, claims, isNested) =>
@@ -114,6 +115,20 @@ const attribute = fc.oneof(
   fc.constant(` data-user="${SECRET}"`),
   fc.constant(` aria-label="${SECRET}"`),
   fc.constant(` aria-label="Landmark"`),
+  fc.constant(` data-state="open"`),
+  fc.constant(` aria-expanded="true"`),
+  fc.constant(` data-${WORD_SECRET}=""`),
+  fc.constant(` data-${WORD_SECRET}-state="open"`),
+  fc.constant(` data-variant="${SECRET}"`),
+  fc.constant(` data-variant="${WORD_SECRET}"`),
+  fc.constant(` aria-current="${WORD_SECRET}"`),
+  fc.constant(` role="${WORD_SECRET}"`),
+  fc.constant(` lang="en-${WORD_SECRET}"`),
+  fc.constant(` dir="${WORD_SECRET}"`),
+  fc.constant(` type="${WORD_SECRET}"`),
+  fc.constant(` width="${SECRET}"`),
+  fc.constant(` hidden`),
+  fc.constant(` style="display:none"`),
   fc.constant(""),
 );
 
@@ -123,6 +138,17 @@ const { html } = fc.letrec<{ html: string }>((tie) => ({
     fc.constant(SECRET),
     fc.constant(`<!-- ${SECRET} -->`),
     fc.constant(`<img src="/${SECRET}.png" alt="${SECRET}">`),
+    fc.constant(`<img src="/${SECRET}.png" width="40" height="20">`),
+    fc.constant(
+      `<picture><source srcset="/${SECRET}.webp"><img src="/${SECRET}.png" width="4" height="3"></picture>`,
+    ),
+    fc.constant(`<input type="hidden" value="${SECRET}" class="${SECRET}">`),
+    fc.constant(
+      `<input type="text" value="${SECRET}" placeholder="${SECRET}">`,
+    ),
+    fc.constant(
+      `<svg viewBox="0 0 1 1"><title>${SECRET}</title><path d="M${SECRET}"/></svg>`,
+    ),
     fc
       .tuple(
         fc.constantFrom(...TAGS),
@@ -148,6 +174,7 @@ describe("skeletonize", () => {
       fc.property(html, (markup) => {
         const shaped = skeletonize(markup) ?? "";
         expect(shaped).not.toContain(SECRET);
+        expect(shaped).not.toContain(WORD_SECRET);
         expect(shaped.length).toBeLessThanOrEqual(24 * 1024);
       }),
       { numRuns: RUNS },

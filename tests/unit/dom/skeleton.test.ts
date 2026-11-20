@@ -23,6 +23,13 @@ describe("shape", () => {
     for (const html of [
       TABLE,
       `<section><h2>Reviews</h2><img src="/a.png" width="40" height="20"><p>Good</p><p></p></section>`,
+      `<div><div hidden><p>a</p></div><div style="display:none"><p>b</p></div><div><input type="hidden" value="c"></div><p>d</p></div>`,
+      `<table><colgroup><col span="2"><col></colgroup><tbody><tr><td>a</td></tr></tbody></table>`,
+      `<form><div><input type="search"></div><hr><progress></progress><button type="button" class="close"></button></form>`,
+      `<button><svg viewBox="0 0 24 24" width="16" height="16"><path d="M0 0"/></svg> Save</button>`,
+      `<picture><source srcset="/a.webp"><img src="/a.png" width="16" height="9"></picture>`,
+      `<div data-state="open" aria-expanded="true" role="tablist" data-user="alice"><p dir="rtl" lang="ar">مرحبا</p></div>`,
+      `<p>${"harbor ".repeat(200)}</p><p>東京都の天気</p>`,
       "",
     ]) {
       expect(shape(elementOf(html))).toBe(skeletonize(html));

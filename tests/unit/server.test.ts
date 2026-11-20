@@ -8,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PartModule from "#lib/part.js";
 import type * as ServerModule from "#lib/server.js";
 import type { Store } from "#lib/server.js";
+import { sized } from "#lib/sizes.js";
+import { skeletonize } from "#lib/skeleton.js";
+
+const SMALL = "<ul><li>a</li></ul>";
+const BIG = "<ol><li>a</li><li>b</li></ol>";
 
 function raw(html: string): Snippet<[never]> {
   return createRawSnippet(() => ({ render: () => html }));
@@ -57,7 +62,11 @@ describe("the part server", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    vi.doMock("$app/env", () => ({ dev: false, building: false }));
+    vi.doMock("$app/env", () => ({
+      dev: false,
+      building: false,
+      version: "test",
+    }));
     server = await import("#lib/server.js");
     ({ enter } = await import("../stubs/server.js"));
   });
@@ -551,7 +560,11 @@ describe("the part server", () => {
     async function developing() {
       routes.__svelteIslandsCsr = {};
       vi.resetModules();
-      vi.doMock("$app/env", () => ({ dev: true, building: false }));
+      vi.doMock("$app/env", () => ({
+        dev: true,
+        building: false,
+        version: "test",
+      }));
       server = await import("#lib/server.js");
       ({ enter } = await import("../stubs/server.js"));
       return vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -614,7 +627,11 @@ describe("the part server", () => {
 
     it("stays out of production", async () => {
       vi.resetModules();
-      vi.doMock("$app/env", () => ({ dev: false, building: false }));
+      vi.doMock("$app/env", () => ({
+        dev: false,
+        building: false,
+        version: "test",
+      }));
       server = await import("#lib/server.js");
       ({ enter } = await import("../stubs/server.js"));
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -806,7 +823,11 @@ describe("pages without SvelteKit's client", () => {
 
   async function load(isDev: boolean) {
     vi.resetModules();
-    vi.doMock("$app/env", () => ({ dev: isDev, building: false }));
+    vi.doMock("$app/env", () => ({
+      dev: isDev,
+      building: false,
+      version: "test",
+    }));
     server = await import("#lib/server.js");
     part = await import("#lib/part.js");
     ({ enter } = await import("../stubs/server.js"));
@@ -828,6 +849,7 @@ describe("pages without SvelteKit's client", () => {
         as: "div",
         body: raw("<p>shell</p>"),
         className: null,
+        reserve: null,
         why: null,
         module: "abc123",
         hydrate: null,
@@ -907,7 +929,7 @@ describe("pages without SvelteKit's client", () => {
       for (let index = 0; index < 300; index++) {
         part
           .scope()
-          ?.skeleton("row", `row:${index}`, () => `<p>row ${index}</p>`);
+          ?.skeleton("row", `row:${index}`, () => `<p>row ${index}</p>`, null);
       }
     });
     await vi.waitFor(() => {
@@ -918,6 +940,87 @@ describe("pages without SvelteKit's client", () => {
     );
     expect(kept).toHaveLength(256);
     expect(kept).not.toContain("row:0");
+  });
+
+  it("keeps a skeleton per size of part, stamped with the build", async () => {
+    const { held, store } = memoryStore();
+    const handler = server.islandsHandle({ store });
+    await page(handler, `<html><body>${KIT}</body></html>`, () => {
+      const scope = part.scope();
+      scope?.skeleton("row", "row", () => SMALL, 1500);
+      scope?.skeleton("row", "row", () => BIG, 50_000);
+    });
+    await vi.waitFor(() => {
+      expect(held.get("skeletons:row")).toContain("<ol>");
+    });
+    expect(JSON.parse(held.get("skeletons:row") ?? "{}")).toStrictEqual({
+      [sized("row", 1500)]: { html: skeletonize(SMALL), version: "test" },
+      [sized("row", 50_000)]: { html: skeletonize(BIG), version: "test" },
+    });
+  });
+
+  it("borrows the skeleton of the nearest size when it can't draw one", async () => {
+    const handler = server.islandsHandle();
+    const found: Array<unknown> = [];
+    await page(handler, `<html><body>${KIT}</body></html>`, () => {
+      const scope = part.scope();
+      scope?.skeleton("row", "row", () => SMALL, 1500);
+      found.push(
+        scope?.skeleton("row", "row", () => null, 3500),
+        scope?.skeleton("menu", "menu", () => null, 3500),
+      );
+    });
+    expect(found).toStrictEqual([
+      { html: skeletonize(SMALL), isOlder: false },
+      null,
+    ]);
+  });
+
+  it("marks a skeleton from another build until it's drawn again", async () => {
+    const { held, store } = memoryStore();
+    held.set("skeleton-names", JSON.stringify(["row"]));
+    held.set(
+      "skeletons:row",
+      JSON.stringify({
+        [sized("row", 1500)]: { html: "<p>old</p>", version: "old" },
+        [sized("row", 9000)]: { html: "<p>now</p>", version: "test" },
+        broken: "<p>plain</p>",
+      }),
+    );
+    const handler = server.islandsHandle({ store });
+    const response = await handler({
+      event: eventFor("/_parts/skeletons.json"),
+      resolve: async () => new Response("page"),
+    });
+    expect(await response.json()).toStrictEqual({
+      shapes: {
+        [sized("row", 1500)]: "<p>old</p>",
+        [sized("row", 9000)]: "<p>now</p>",
+      },
+      older: [sized("row", 1500)],
+    });
+    const found: Array<unknown> = [];
+    await page(handler, `<html><body>${KIT}</body></html>`, () => {
+      const scope = part.scope();
+      found.push(
+        scope?.skeleton("row", "row", () => null, 1500),
+        scope?.skeleton("row", "row", () => BIG, 1500),
+      );
+    });
+    expect(found).toStrictEqual([
+      { html: "<p>old</p>", isOlder: true },
+      { html: skeletonize(BIG), isOlder: false },
+    ]);
+    await vi.waitFor(() => {
+      expect(
+        (
+          JSON.parse(held.get("skeletons:row") ?? "{}") as Record<
+            string,
+            unknown
+          >
+        )[sized("row", 1500)],
+      ).toStrictEqual({ html: skeletonize(BIG), version: "test" });
+    });
   });
 
   it("gives each island of one part its own id prefix", async () => {
@@ -952,6 +1055,7 @@ describe("pages without SvelteKit's client", () => {
             as: "div",
             body: raw("<p>twice</p>"),
             className: null,
+            reserve: null,
             why: null,
             module: "abc123",
             hydrate: null,
@@ -1091,6 +1195,7 @@ describe("pages without SvelteKit's client", () => {
             as: "div",
             body: raw("<p>scripted</p>"),
             className: null,
+            reserve: null,
             why: null,
             module: "abc123",
             hydrate: null,
@@ -1182,7 +1287,11 @@ describe("pages without SvelteKit's client", () => {
 
   it("warns once in dev when the Vite plugin isn't installed", async () => {
     vi.resetModules();
-    vi.doMock("$app/env", () => ({ dev: true, building: false }));
+    vi.doMock("$app/env", () => ({
+      dev: true,
+      building: false,
+      version: "test",
+    }));
     server = await import("#lib/server.js");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const handler = server.islandsHandle();
@@ -1199,7 +1308,11 @@ describe("pages without SvelteKit's client", () => {
 
   it("runs once when the handle is installed twice, and warns in dev", async () => {
     vi.resetModules();
-    vi.doMock("$app/env", () => ({ dev: true, building: false }));
+    vi.doMock("$app/env", () => ({
+      dev: true,
+      building: false,
+      version: "test",
+    }));
     server = await import("#lib/server.js");
     Object.assign(globalThis, { __svelteIslandsCsr: {} });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1280,6 +1393,7 @@ describe("pages without SvelteKit's client", () => {
             as: "div",
             body: raw("<p>2 items</p>"),
             className: null,
+            reserve: null,
             why: null,
             module: null,
             hydrate: null,
@@ -1400,7 +1514,11 @@ describe("fresh islands with a reader", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    vi.doMock("$app/env", () => ({ dev: false, building: false }));
+    vi.doMock("$app/env", () => ({
+      dev: false,
+      building: false,
+      version: "test",
+    }));
     server = await import("#lib/server.js");
     part = await import("#lib/part.js");
     ({ enter } = await import("../stubs/server.js"));
@@ -1443,6 +1561,7 @@ describe("fresh islands with a reader", () => {
           as: "div",
           body: raw("<p>0 items</p>"),
           className: null,
+          reserve: null,
           why: null,
           module,
           hydrate: null,
@@ -1708,7 +1827,11 @@ describe("tracing", () => {
     spans = [];
     isLoaded = false;
     vi.resetModules();
-    vi.doMock("$app/env", () => ({ dev: false, building: false }));
+    vi.doMock("$app/env", () => ({
+      dev: false,
+      building: false,
+      version: "test",
+    }));
     vi.doMock("@opentelemetry/api", () => {
       isLoaded = true;
       return {

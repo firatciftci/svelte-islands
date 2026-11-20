@@ -20,7 +20,7 @@ Skeleton bars take their color from the island's text, so they usually look righ
 - `--island-delay` is how long `Await` and `Pending` wait before they show a skeleton (`120ms` by default)
 - `--island-surface` is the background of a region that has no learned skeleton yet (transparent by default)
 - `--island-inset` is the padding of that region (0 by default)
-- `--island-item` is the height of the spacer row for each table row a skeleton leaves out (`2em` by default)
+- `--island-item` is the height of the spacer row for each table row that a skeleton leaves out (`2em` until the browser has measured your rows, and a value you set always wins)
 
 The pulse stops when someone prefers reduced motion.
 

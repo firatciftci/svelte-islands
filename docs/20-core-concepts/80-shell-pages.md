@@ -56,8 +56,8 @@ The script doesn't run, and the islands get 1.x's behavior, when:
 - the page has no script
 - its module script has `export const islandsScript = false`
 - it uses `bind:this`, since the page's markup doesn't exist in the browser
-- it imports `$app/navigation`, `$app/forms`, or `$app/server`, a private `$env` module, or a server-only module (a path with a `/server/` segment, or a file named `.server.`)
-- its script uses a package other than `svelte`, `svelte-islands`, `$app/environment`, `$app/state`, or `$env/static/public`, and the app hasn't listed that package in `shell.allow`
+- it imports `$app/navigation`, `$app/forms`, `$app/server`, `$app/env/private` or another private env module, or a server-only module (a path with a `/server/` segment, or a file named `.server.`)
+- its script uses a package other than `svelte`, `svelte-islands`, `$app/env`, or `$app/state`, and the app hasn't listed that package in `shell.allow`
 - its script uses `await` outside a function
 - the page's data can't be serialized, which the server logs as [`islands_shell_script`](../70-appendix/25-errors.md#islands_shell_script)
 

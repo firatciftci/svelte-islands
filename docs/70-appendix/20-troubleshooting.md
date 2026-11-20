@@ -94,12 +94,14 @@ islands({ rebuild: { concurrency: 8, queue: 64 } });
 
 ## The page jumps when an island loads
 
-The skeleton was a different height from the content. A skeleton keeps only the first few of a run of repeated elements, so a long list's skeleton is shorter than the list. There are a few ways to deal with this:
+The skeleton was a different height from the content. From the second visit on, the browser [remembers the difference](../20-core-concepts/40-skeletons.md#fitting-the-content) and pads the skeleton to match, so a jump usually happens only on a first visit. A skeleton keeps only the first few of a run of repeated elements, so a long list's skeleton starts out shorter than the list. There are a few ways to deal with that first visit:
 
 - for a table, set `--island-item` on a wrapper around the island to the height of a row
 - put the island below the fold — the browser fetches it 320 pixels before it comes into view by default, and content that grows below the viewport does not move what someone is reading
+- set `reserve` on the `Island`, `Await`, or `Pending` to reserve height while no skeleton has been learned yet
 - give a wrapper around the island a `min-block-size` close to the content's height
-- on `Await` and `Pending`, set `reserve`
+
+If it still jumps on later visits, the content probably changes a lot from one visit to the next. The remembered difference settles between the heights it has seen, so a list of 20 items on one visit and 35 on the next moves in either direction. Parts more than twice as big get a skeleton of their own, though, so the jump only happens when the two sizes are within a factor of two.
 
 The `reveal` event from [`observe`](../50-tooling/40-measuring.md) reports the height before and after, so you can measure this for real visitors.
 

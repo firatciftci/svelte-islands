@@ -1,7 +1,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle } from "@sveltejs/kit/hooks";
 import type { Snippet } from "svelte";
-import { building, dev } from "$app/env";
+import { building, dev, version } from "$app/env";
 import { asset } from "$app/paths";
 import { getRequestEvent } from "$app/server";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -14,7 +14,15 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { render } from "svelte/server";
-import type { Adopted, Fetch, Fresh, Island, Scope, Shell } from "./part.js";
+import type {
+  Adopted,
+  Fetch,
+  Fresh,
+  Island,
+  Learned,
+  Scope,
+  Shell,
+} from "./part.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
 import { coded } from "./errors.js";
@@ -40,6 +48,7 @@ import {
   STREAMED,
   trackReadsWith,
 } from "./runtime.js";
+import { nearest, sized } from "./sizes.js";
 import { outline, skeletonize } from "./skeleton.js";
 import { startTracing, traced, tracedAsync } from "./trace.js";
 
@@ -139,7 +148,8 @@ const DIGESTS_LIMIT = 4 * 1024 * 1024;
 
 const byContent = new Map<string, Digest>();
 const recent = new Map<string, string>();
-const exemplars = new Map<string, Map<string, { html: string; at: number }>>();
+type Exemplar = { html: string; at: number; version: string };
+const exemplars = new Map<string, Map<string, Exemplar>>();
 const asked = new Set<string>();
 const waiting = new Map<string, Map<string, Digest>>();
 const gathering = new Map<string, Array<Fresh>>();
@@ -346,10 +356,21 @@ function warnOnce(key: string, log: () => void) {
   log();
 }
 
-function flatten(known: Map<string, { html: string }>) {
+function stored(known: Map<string, Exemplar>) {
   return Object.fromEntries(
-    known.entries().map(([key, { html }]) => [key, html]),
+    known
+      .entries()
+      .map(([key, found]) => [
+        key,
+        { html: found.html, version: found.version },
+      ]),
   );
+}
+
+function learned(found: Exemplar | undefined): Learned | null {
+  return found == null
+    ? null
+    : { html: found.html, isOlder: found.version !== version };
 }
 
 function examplesOf(name: string) {
@@ -436,27 +457,33 @@ function current() {
   }
 }
 
-function learn(name: string, key: string, html: () => string | null) {
+function learn(
+  name: string,
+  key: string,
+  html: () => string | null,
+  bytes: number | null = null,
+): Learned | null {
   const known = examplesOf(name);
-  const found = known.get(key);
-  if (found != null && Date.now() - found.at < RELEARN) {
-    return found.html;
+  const own = sized(key, bytes);
+  const found = known.get(own);
+  if (found?.version === version && Date.now() - found.at < RELEARN) {
+    return learned(found);
   }
   const shaped = attempt(html);
   if (shaped == null || shaped === "") {
-    return found?.html ?? null;
+    return learned(found ?? nearest((near) => known.get(near), key, bytes));
   }
   const isNew = known.size === 0;
-  known.delete(key);
-  known.set(key, { html: shaped, at: Date.now() });
+  known.delete(own);
+  known.set(own, { html: shaped, at: Date.now(), version });
   bound(known, VIEWS);
-  if (found?.html !== shaped) {
-    write(`skeletons:${name}`, JSON.stringify(flatten(known)), current());
+  if (found?.html !== shaped || found.version !== version) {
+    write(`skeletons:${name}`, JSON.stringify(stored(known)), current());
   }
   if (isNew) {
     void quietly(index());
   }
-  return shaped;
+  return { html: shaped, isOlder: false };
 }
 
 async function recall(name: string) {
@@ -472,9 +499,15 @@ async function recall(name: string) {
       return;
     }
     const known = examplesOf(name);
-    for (const [key, html] of Object.entries(parsed)) {
-      if (typeof html === "string" && !known.has(key)) {
-        known.set(key, { html, at: 0 });
+    for (const [key, found] of Object.entries(parsed)) {
+      const html: unknown = Reflect.get(new Object(found), "html");
+      const made: unknown = Reflect.get(new Object(found), "version");
+      if (
+        typeof html === "string" &&
+        typeof made === "string" &&
+        !known.has(key)
+      ) {
+        known.set(key, { html, at: 0, version: made });
       }
     }
   } catch {
@@ -742,8 +775,12 @@ function freshToken(island: Island, checked: Map<unknown, boolean>) {
   return `${payload}.${signed(payload)}`;
 }
 
-function shellHtml(skeleton: string | null, bytes: number) {
-  return `<div class="island-shell" aria-hidden="true">${skeleton ?? fallback(bytes)}</div>`;
+function shellHtml(
+  skeleton: Learned | null,
+  bytes: number,
+  reserve: string | null = null,
+) {
+  return `<div class="island-shell"${skeleton?.isOlder === true ? " data-island-older" : ""} aria-hidden="true">${skeleton?.html ?? fallback(bytes, reserve ?? undefined)}</div>`;
 }
 
 function attribute(name: string, value: string | number | null) {
@@ -845,7 +882,11 @@ function adopt(
       .some((read) => read.isPrivate);
   const html = () => (isSecret() ? null : draw().result);
   const shell = () =>
-    shellHtml(scope.skeleton(origin.name, key, html), origin.bytes);
+    shellHtml(
+      scope.skeleton(origin.name, key, html, origin.bytes),
+      origin.bytes,
+      island.reserve,
+    );
   const made = ((): Adopted => {
     if (mode === "streamed") {
       const file = `${STREAMED}${randomUUID()}`;
@@ -859,8 +900,9 @@ function adopt(
         needs: null,
         isBusy: true,
         html: shellHtml(
-          scope.skeleton(origin.name, key, () => null),
+          scope.skeleton(origin.name, key, () => null, origin.bytes),
           origin.bytes,
+          island.reserve,
         ),
       };
     }
@@ -984,7 +1026,7 @@ async function streamed(
       );
     }
     if (!origin.isPrivate && !reads.values().some((read) => read.isPrivate)) {
-      learn(origin.name, key, () => rendered);
+      learn(origin.name, key, () => rendered, origin.bytes);
     }
     return `<template data-island-for="${file}"${attribute("data-island-needs", needsOf(reads, origin))}>${rendered}</template>`;
   } catch (error) {
@@ -1119,13 +1161,13 @@ provide(() => {
   const scope: Scope = {
     render: (body, value, context, prefix) =>
       render(Frame, { props: { body, value }, context, idPrefix: prefix }).body,
-    skeleton: (name, key, html) => {
+    skeleton: (name, key, html, bytes) => {
       void recall(name);
-      return learn(name, key, html);
+      return learn(name, key, html, bytes);
     },
     shape: (name) => {
       void recall(name);
-      return exemplars.get(name)?.get(name)?.html ?? null;
+      return learned(exemplars.get(name)?.get(name));
     },
     adopt: (island) => adopt(event, scope, island),
   };
@@ -1452,7 +1494,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
     return null;
   }
   const [entry = ""] = files;
-  const data = serialize({ scopes, islands, script }, true).replaceAll(
+  const data = serialize({ scopes, islands, script, version }, true).replaceAll(
     "<",
     String.raw`\u003c`,
   );
@@ -1691,10 +1733,16 @@ async function encoded(file: string, text: string, event: RequestEvent) {
 async function shapes(event: RequestEvent) {
   await recallAll();
   const all: Record<string, string> = {};
+  const older: Array<string> = [];
   for (const known of exemplars.values()) {
-    Object.assign(all, flatten(known));
+    for (const [key, found] of known) {
+      all[key] = found.html;
+      if (found.version !== version) {
+        older.push(key);
+      }
+    }
   }
-  const text = JSON.stringify(all);
+  const text = JSON.stringify({ shapes: all, older });
   const hash = hashOf(text);
   const compressed = await encoded(`${SHAPES}:${hash}`, text, event);
   return new Response(compressed ?? text, {

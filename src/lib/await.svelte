@@ -135,8 +135,11 @@
     }));
     const teach = async () => {
       const value = await waited;
-      server.skeleton(label, label, () =>
-        server.render(body, value, context, "a"),
+      server.skeleton(
+        label,
+        label,
+        () => server.render(body, value, context, "a"),
+        null,
       );
     };
     void quietly(teach());

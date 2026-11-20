@@ -1,8 +1,10 @@
 import type { Snippet } from "svelte";
 import { flushSync, hydrate, mount, unmount } from "svelte";
+import type { Before } from "./fit.js";
 import type { Fresh, Part, Strategy } from "./part.js";
 import type { Options } from "./runtime.js";
 import { coded } from "./errors.js";
+import { learnFit, measureShell } from "./fit.js";
 import Frame from "./frame.svelte";
 import { emit, isObserved, worked } from "./observe.js";
 import { quietly } from "./part.js";
@@ -30,6 +32,7 @@ import {
   watch,
   whenWanted,
 } from "./runtime.js";
+import { sized } from "./sizes.js";
 
 export type Body = Snippet<[never, never]>;
 
@@ -120,15 +123,23 @@ export function codeOf(body: Body | undefined, chunk: Chunk | undefined): Code {
   };
 }
 
-export function measurer(part: Part) {
+export function measurer(part: Part, key: string) {
   let before: number | null = null;
+  let shell: Before | null = null;
   return {
     measure: (target: HTMLElement | null) => {
-      if (target != null && isObserved()) {
-        before = heightOf(target);
+      if (target == null) {
+        return;
+      }
+      shell = measureShell(target);
+      if (isObserved()) {
+        before = shell?.height ?? heightOf(target);
       }
     },
     revealed: (target: HTMLElement) => {
+      if (shell != null) {
+        void learnFit(sized(key, part.bytes), target, shell);
+      }
       if (before != null && isObserved()) {
         emit({
           type: "reveal",
@@ -139,6 +150,7 @@ export function measurer(part: Part) {
         });
       }
       before = null;
+      shell = null;
     },
   };
 }
@@ -250,7 +262,7 @@ export function awaken(target: HTMLElement, wake: Wake, control: Control) {
         control.rouse();
         job?.hurry();
       });
-  const stopCapture = capture(wake.key, target);
+  const stopCapture = capture(wake.key, target, wake.part.bytes);
   let instance: ReturnType<typeof hydrate> | null = null;
   let isLive = true;
   let stopWanting = nothing;
@@ -390,7 +402,7 @@ export function reveal(
   wake: Wake,
   control: Control,
 ) {
-  const meter = measurer(wake.part);
+  const meter = measurer(wake.part, wake.key);
   let isLive = true;
   let rest = nothing;
   let stopWanting = nothing;
@@ -457,7 +469,7 @@ export function freshen(
   wake: Wake,
   control: Control,
 ) {
-  const meter = measurer(wake.part);
+  const meter = measurer(wake.part, wake.key);
   let isLive = true;
   let rest = nothing;
   void when(
@@ -490,11 +502,11 @@ export function freshen(
 
 /** Renders an island in the browser in place of its skeleton, without a parent component. */
 export function render(target: HTMLElement, wake: Wake, control: Control) {
-  const meter = measurer(wake.part);
+  const meter = measurer(wake.part, wake.key);
   let instance: ReturnType<typeof mount> | null = null;
   let isLive = true;
   let job: ReturnType<typeof schedule> | null = null;
-  const stopCapture = capture(wake.key, target);
+  const stopCapture = capture(wake.key, target, wake.part.bytes);
   const stop = arm(
     target,
     wake.hydrate(),

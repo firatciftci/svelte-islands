@@ -77,10 +77,10 @@ With a reader, the page's HTML carries a small signed token for each fresh islan
 ```ts
 /// file: src/islands.server.ts
 import { reader } from "svelte-islands/server";
-import { env } from "$env/dynamic/private";
+import { ISLANDS_KEY } from "$app/env/private";
 import { getCart } from "$lib/server/cart";
 
-export const key = env.ISLANDS_KEY;
+export const key = ISLANDS_KEY;
 
 export const cart = reader(async (event) => getCart(event.cookies));
 ```

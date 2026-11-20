@@ -23,9 +23,9 @@ If the table starts below the fold, you can defer the whole thing:
 
 Your page then holds only a skeleton, and the rows arrive when someone scrolls close to the table. Note that the island goes around the whole `<table>` here, so the `div` is not a problem.
 
-The skeleton keeps the first few rows and adds one spacer row for the rest, so the table holds about the right height while it waits. That's what `--island-item` is for. You should set it to the height of a row, so that the spacer matches.
+The skeleton keeps the first few rows and adds one spacer row for the rest, so the table holds about the right height while the island loads. The browser measures your rows once the table has rendered, and sizes the spacer from them after that. If you set `--island-item` to the height of a row, your value is used instead, and the first visit matches too.
 
-A skeleton is [learned per name](../20-core-concepts/40-skeletons.md), though, so the spacer holds as many rows as the last table rendered under that name. That's fine if your tables are about the same length. If they vary a lot (a 12-row table and a 300-row table under one name, for example), the spacer will be wrong for most of them. In that case, turn the spacer off and reserve each table's height from data your page already has:
+A skeleton is [learned per name and size](../20-core-concepts/40-skeletons.md), so a 12-row table and a 300-row table under one name each get a spacer of their own. Tables within a doubling of each other's size share one, though, and its spacer holds as many rows as the last of them rendered. If that's not close enough, turn the spacer off and reserve each table's height from data your page already has:
 
 ```svelte
 <div style:--island-item="0px" style:min-block-size="{data.count * 3}rem">

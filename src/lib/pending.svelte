@@ -6,6 +6,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
+  import type { Before } from "./fit.js";
+  import { fitShell, isCurrent, learnFit, measureShell } from "./fit.js";
   import { scope } from "./part.js";
   import { boot, capture, fallback, skeletonOf } from "./runtime.js";
 
@@ -32,22 +34,44 @@
   } = $props();
 
   const server = scope();
+  const learned = $derived(server?.shape(name) ?? null);
   const shell = $derived(
-    server?.shape(name) ?? skeletonOf(name) ?? fallback(0, reserve),
+    learned?.html ?? skeletonOf(name) ?? fallback(0, reserve),
   );
+  let element: HTMLElement | null = null;
+  let before: Before | null = null;
+
+  $effect.pre(() => {
+    if (!isPending && element != null) {
+      before = measureShell(element);
+    }
+  });
 
   function follow(target: HTMLElement) {
+    element = target;
     if (!isPending) {
+      if (before != null) {
+        void learnFit(name, target, before);
+        before = null;
+      }
       return capture(name, target);
     }
-    const known = skeletonOf(name);
-    const shown = target.querySelector(":scope > .island-shell");
-    if (
-      known != null &&
-      shown?.querySelector(":scope > .island-fallback") != null
-    ) {
-      shown.innerHTML = known;
+    const shown = target.querySelector<HTMLElement>(":scope > .island-shell");
+    if (shown == null) {
+      return;
     }
+    const isStale =
+      shown.hasAttribute("data-island-older") && !isCurrent(shown.getHTML());
+    shown.removeAttribute("data-island-older");
+    const known = skeletonOf(name);
+    if (
+      isStale ||
+      (known != null &&
+        shown.querySelector(":scope > .island-fallback") != null)
+    ) {
+      shown.innerHTML = known ?? fallback(0, reserve);
+    }
+    fitShell(shown, name);
   }
 
   onMount(boot);
@@ -60,7 +84,11 @@
   {@attach follow}
 >
   {#if isPending}
-    <div class="island-shell island-delayed" aria-hidden="true">
+    <div
+      class="island-shell island-delayed"
+      data-island-older={learned?.isOlder === true ? "" : undefined}
+      aria-hidden="true"
+    >
       <!-- svelte-ignore hydration_html_changed -->
       <!-- eslint-disable-next-line svelte/no-at-html-tags -->
       {@html shell}

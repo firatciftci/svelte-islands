@@ -2,7 +2,7 @@ import type { Component } from "svelte";
 import { mount } from "svelte";
 import type { PageState, Part, Shell, Strategy } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
-import { deserialize } from "./part.js";
+import { deserialize, settings } from "./part.js";
 import { freshOf, holdSwaps, partsOf } from "./runtime.js";
 import { awaken, codeOf, freshen, markupFor, render, reveal } from "./wake.js";
 
@@ -230,7 +230,9 @@ export function start(
     scopes: Array<Record<string, unknown>>;
     islands: Array<Sent>;
     script: { id: string; page: PageState; context: Context } | null;
+    version?: string;
   };
+  settings.version = sent.version ?? null;
   const shared = sent.scopes.map((values) => {
     const scope = $state(values);
     return scope;

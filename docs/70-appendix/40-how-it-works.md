@@ -23,7 +23,9 @@ The page's HTML names only the path a part came from, never the query, so a toke
 
 ## Learned skeletons
 
-The server turns each island's rendered HTML into a skeleton made of bars and blocks. The browser does the same from the live DOM, saving what it learns in `localStorage`.
+The server turns each island's rendered HTML into a skeleton made of bars and blocks. The browser does the same from the live DOM, saving what it learns in `localStorage`. Skeletons are kept per part name and size, and each one records the build it was learned in, so that the browser can drop a skeleton whose component styles have changed.
+
+When content replaces a skeleton, the browser measures both and saves the difference for that range of widths, then pads the skeleton by that much the next time it shows. [Fitting the content](../20-core-concepts/40-skeletons.md#fitting-the-content) has the details.
 
 `Await` also renders its children on the server once its promise resolves, and builds its skeleton from that HTML. So later visitors get a skeleton based on a server render that waited for the data.
 

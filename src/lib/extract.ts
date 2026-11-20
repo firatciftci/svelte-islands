@@ -2028,13 +2028,13 @@ const BLOCKED_IMPORTS = new Map([
   ["$app/forms", "it imports $app/forms, which needs SvelteKit's client"],
   ["$app/server", "it imports $app/server, which only runs on the server"],
 ]);
-const BROWSER_SAFE = new Set([
-  "svelte",
-  "svelte-islands",
+const BROWSER_SAFE = new Set(["svelte", "svelte-islands"]);
+const BROWSER_SAFE_EXACT = new Set([
+  "$app/env",
   "$app/environment",
   "$app/state",
-  "$env/static/public",
 ]);
+const PRIVATE_ENV = /^\$(?:app\/)?env\/(?:.+\/)?private(?:\/|$)/u;
 const LOCAL = /^(?:\.{1,2}\/|#|\$lib(?:\/|$))/u;
 export const STYLESHEET =
   /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss)(?:\?.*)?$/u;
@@ -2093,8 +2093,11 @@ function hasThisBinding(node: Node): boolean {
 }
 
 function isAllowed(source: string, allowed: ReadonlyArray<string>) {
-  return [...BROWSER_SAFE, ...allowed].some(
-    (name) => source === name || source.startsWith(`${name}/`),
+  return (
+    BROWSER_SAFE_EXACT.has(source) ||
+    [...BROWSER_SAFE, ...allowed].some(
+      (name) => source === name || source.startsWith(`${name}/`),
+    )
   );
 }
 
@@ -2157,10 +2160,7 @@ function importProblem(
   if (blocked != null) {
     return blocked;
   }
-  if (
-    (source.startsWith("$env/") && source.includes("private")) ||
-    SERVER_ONLY.test(source)
-  ) {
+  if (PRIVATE_ENV.test(source) || SERVER_ONLY.test(source)) {
     return `it imports ${source}, which only runs on the server`;
   }
   if (LOCAL.test(source) || isAllowed(source, allowed)) {

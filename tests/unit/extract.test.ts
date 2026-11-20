@@ -809,6 +809,21 @@ describe("the page script on a shell page", () => {
     ).toBeNull();
   });
 
+  it("runs with SvelteKit's browser-safe modules, but never private ones", () => {
+    const safe = `${SCRIPT}\n  import { browser, dev } from "$app/env";\n  void [browser, dev];`;
+    expect(shell(page(safe, MARKUP)).scriptSkipped).toBeNull();
+    const dynamic = `${SCRIPT}\n  import { env } from "$app/env/public";\n  void env;`;
+    expect(shell(page(dynamic, MARKUP)).scriptSkipped).toContain(
+      "$app/env/public",
+    );
+    for (const source of ["$app/env/private", "$env/dynamic/private"]) {
+      const secret = `${SCRIPT}\n  import { KEY } from "${source}";\n  void KEY;`;
+      expect(
+        shell(page(secret, MARKUP), "client", ["$app", "$env"]).scriptSkipped,
+      ).toContain("only runs on the server");
+    }
+  });
+
   it("ignores packages only the markup uses, since the script leaves them out", () => {
     const script = `${SCRIPT}\n  import Chart from "chart-kit";\n  import "./page.css";`;
     const { script: module, scriptSkipped } = shell(

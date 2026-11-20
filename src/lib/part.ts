@@ -46,7 +46,11 @@ export type Strategy =
  */
 export type Fetch = "auto" | "lazy" | "preload";
 
-export const settings = { inline: 4096, prefix: "/_parts/" };
+export const settings: {
+  inline: number;
+  prefix: string;
+  version: string | null;
+} = { inline: 4096, prefix: "/_parts/", version: null };
 
 /**
  * A value that travels outside the page's data. Make one with `part()` in a
@@ -145,12 +149,15 @@ export type Fresh<T = unknown> = {
 
 export type Island = Omit<Shell, "state" | "file" | "needs" | "module"> & {
   module: string | null;
+  reserve: string | null;
   className: string | null;
   why: string | null;
   render: Render;
   as: "div" | "tbody";
   body: Snippet<[never]>;
 };
+
+export type Learned = { html: string; isOlder: boolean };
 
 export type Adopted = Pick<Shell, "state" | "file" | "needs"> & {
   isBusy: boolean;
@@ -169,8 +176,9 @@ export type Scope = {
     name: string,
     key: string,
     html: () => string | null,
-  ) => string | null;
-  shape: (name: string) => string | null;
+    bytes: number | null,
+  ) => Learned | null;
+  shape: (name: string) => Learned | null;
   adopt: (island: Island) => Adopted | null;
 };
 

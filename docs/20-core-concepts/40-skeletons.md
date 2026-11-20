@@ -1,6 +1,6 @@
 ---
 title: Skeletons
-description: svelte-islands learns each island's placeholder from what it rendered, so you rarely write one. Covers how skeletons are learned and how to shape them.
+description: svelte-islands learns each island's placeholder from what it rendered, so you rarely write one. Covers how skeletons are learned, how they fit their content, and how to shape them.
 ---
 
 A _skeleton_ is what an island shows while it waits for its content. You don't write them, because the library learns each one from what the island rendered:
@@ -14,30 +14,66 @@ A _skeleton_ is what an island shows while it waits for its content. You don't w
 
 <!-- what the skeleton keeps -->
 <tr class="product">
-  <td class="name"><span class="island-bone" style="--n:11"></span></td>
-  <td class="price"><span class="island-bone" style="--n:6"></span></td>
+  <td class="name">
+    <span class="island-bone" data-fill="xxxxx xxxxx"></span>
+  </td>
+  <td class="price"><span class="island-bone" data-fill="xxxxxx"></span></td>
 </tr>
 ```
 
-Your classes stay, so the skeleton is laid out by the same CSS as the real thing. Text becomes a bar about as long as the text was, and images become blocks of the same shape.
+Your classes stay, so the skeleton is laid out by the same CSS as the real thing. Text becomes a bar made of filler as long as the text was, which wraps the way the text did, so a paragraph's skeleton has about as many lines as the paragraph.
+
+## What a skeleton keeps
+
+A skeleton keeps what decides the layout, and nothing that could identify the content:
+
+- your classes and inline sizes, without any `url()` or quoted string
+- text, as filler of the same length (wide characters such as Chinese, Japanese, and Korean count twice, and the filler stops at 600 characters)
+- images, pictures, videos, and iframes, as blocks with the width and aspect ratio their `width` and `height` gave them
+- `<svg>` and `<canvas>`, as empty elements of the same size, so an icon stays on its line
+- form controls, `<hr>`, `<progress>`, `<meter>`, and table columns, even with no text around them
+- `dir`, `lang`, `open`, and a `type` from HTML's own list
+- the state attributes your CSS selects on, such as `data-state="open"`, `aria-expanded="true"`, and `role="tablist"`
+
+A state attribute is kept only when both its name and its value come from a fixed list of layout words, so `data-side="left"` stays and `data-user="alice"` does not. Content with `hidden` or an inline `display: none` is left out, since it takes no room.
 
 ## How they're learned
 
 The server turns each island's rendered HTML into a skeleton, and the browser does the same from the live DOM, saving what it learns in `localStorage`.
 
-A skeleton is kept per part name and [view](50-reading-parts.md#views), which is why you should [keep your names stable](10-parts.md#names). Rendering one instance teaches the library what the next one looks like.
+A skeleton is kept per part name, [view](50-reading-parts.md#views), and size, which is why you should [keep your names stable](10-parts.md#names). Parts within a doubling of each other's size share a skeleton, so a 12-row table and a 300-row table under one name each get their own. When there's no skeleton for a part's size yet, the nearest one stands in.
 
 A page's HTML holds only the skeletons it shows right away. The browser fetches the rest from `/_parts/skeletons.json` when it is idle, so that a client-side navigation can show them.
 
-On the very first visit there's nothing to go on, so the island shows a plain placeholder. You can style that with [`--island-surface` and `--island-inset`](../60-best-practices/20-styling.md).
+## Fitting the content
+
+A skeleton can still come out a different height from its content: a list can be longer this time, or your rows taller than the filler. So the browser measures both when the content arrives, and remembers the difference in `localStorage`, for each skeleton and each range of widths (text wraps differently on a phone). The next time that skeleton shows, it's padded by that much, so the content takes its place without moving the page.
+
+The first correction takes the whole difference, and later ones take half of it. A skeleton whose content varies from visit to visit settles on a height between them, rather than jumping from one to the next.
+
+## After a deploy
+
+Each skeleton records the build it was learned in. Before a skeleton from an older build shows, the browser checks that the page still has the styles for its scoped classes (the `svelte-` classes Svelte adds to a component's elements). If a component's styles changed, those classes are gone, so the browser shows the placeholder instead, and the server learns the skeleton again on its next render. Skeletons of components whose styles didn't change keep working.
+
+## The first visit
+
+On the very first visit there's nothing to go on, so the island shows a plain placeholder. You can style that with [`--island-surface` and `--island-inset`](../60-best-practices/20-styling.md), or set `reserve` to hold a height open:
+
+```svelte
+<Island part={data.reviews} render="client" reserve="24rem">
+  {#snippet children(reviews)}
+    <Reviews {reviews} />
+  {/snippet}
+</Island>
+```
+
+`reserve` is any CSS length, and it's only used until a skeleton has been learned. You should set it close to the content's height.
 
 ## Long content
 
-Skeletons have to fit in your page, so each one stays under 12 KB. To do that, a skeleton keeps only the first few of a run of repeated elements, and it drops any content with no text or media.
+Skeletons have to fit in your page, so each one stays under 12 KB. To do that, a skeleton keeps only the first few of a run of repeated elements.
 
-This means a long list's skeleton is shorter than the list. If your island is below the fold that does not matter, because content that grows below the viewport does not move what someone is reading. If it's further up, the page can jump when the content arrives, and there's more on that in [troubleshooting](../70-appendix/20-troubleshooting.md#the-page-jumps-when-an-island-loads).
-
-Table rows are the exception: the rows a skeleton leaves out become one spacer row that holds their height. By default that's `2em` per row, so you should set `--island-item` to the height of a row:
+Table rows are the exception: the rows a skeleton leaves out become one spacer row that holds their height. Once the browser has seen the table, it measures the rows and gives the spacer their height. Before that, the spacer gives each row a height of `2em`. If you know the height of a row, you can set `--island-item` to it, so that the first visit fits too (a value you set always wins over the measured one):
 
 ```svelte
 <div style="--island-item: 2.75rem">
@@ -48,6 +84,8 @@ Table rows are the exception: the rows a skeleton leaves out become one spacer r
   </Island>
 </div>
 ```
+
+For other repeated elements, the remembered difference from [fitting the content](#fitting-the-content) makes up the rest from the second visit on. On a first visit, an island below the fold does not matter, because content that grows below the viewport does not move what someone is reading. If it's further up, there's more on that in [troubleshooting](../70-appendix/20-troubleshooting.md#the-page-jumps-when-an-island-loads).
 
 ## `Await`
 
@@ -97,6 +135,6 @@ If a `Pending` gets replaced by content it doesn't wrap (a map in another branch
 
 ## What a skeleton gives away
 
-Skeletons remove text, attribute values, images, and URLs, but they keep the class names and layout of what they were learned from.
+Skeletons remove text, attribute values, images, and URLs, but they keep the class names, layout, and state attributes of what they were learned from.
 
 If even that structure is sensitive, mark the [part as private](../60-best-practices/10-private-data.md), or use `<Await private>`. The server learns no skeleton from it, so nothing from it reaches the shared skeleton file that every visitor downloads. The visitor's own browser still saves one in `localStorage` for their next visit, and no one else receives that copy.

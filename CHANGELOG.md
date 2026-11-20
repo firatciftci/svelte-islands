@@ -11,8 +11,9 @@ Run `npx svelte-islands migrate` in your app. It moves the store and the other o
 - the Vite plugin is required, and it's the whole setup: it installs the server's handle and the transport into SvelteKit's generated hooks and adds the stylesheet, so `handle()` from `svelte-islands/server`, `islands()` from `svelte-islands`, and the `svelte-islands/styles.css` export are gone ([setup](https://firatciftci.github.io/svelte-islands/docs/getting-started/setup))
 - objects and functions (`store`, `prepare`, `vary`, `key`, and readers) are exports of `src/islands.server.ts`, and settings are plain values passed to `islands()` in `vite.config.ts`; to install the hooks yourself, set `islands({ hooks: false })` and use `islandsHandle()` from `svelte-islands/server` and `islandsTransport()` from `svelte-islands` ([manual hooks](https://firatciftci.github.io/svelte-islands/docs/core-concepts/vite-plugin#manual-hooks))
 - `learn`, `load`, `loadNow`, `peek`, `replay`, `whenWanted`, `unroll`, and the `Want` type moved from `svelte-islands` to `svelte-islands/advanced`
-- on a page with `csr = false`, the page's own `<script>` now runs once in the browser, so its timers, fetches, and listeners run there too; islands share its live state and can call its functions, and the page's whole `data` reaches the browser; the script runs only when it imports nothing beyond Svelte, svelte-islands, `$app/environment`, `$app/state`, the app's own modules, and packages listed in `islands({ shell: { allow } })`; `export const islandsScript = false` in the page's module script keeps 1.x's behavior ([shell pages](https://firatciftci.github.io/svelte-islands/docs/core-concepts/shell-pages))
+- on a page with `csr = false`, the page's own `<script>` now runs once in the browser, so its timers, fetches, and listeners run there too; islands share its live state and can call its functions, and the page's whole `data` reaches the browser; the script runs only when it imports nothing beyond Svelte, svelte-islands, `$app/env`, `$app/state`, the app's own modules, and packages listed in `islands({ shell: { allow } })`; `export const islandsScript = false` in the page's module script keeps 1.x's behavior ([shell pages](https://firatciftci.github.io/svelte-islands/docs/core-concepts/shell-pages))
 - components that can never change are adopted from the server's HTML instead of hydrated, and their code leaves the first load; `islands({ staticComponents: false })` turns this off ([static components](https://firatciftci.github.io/svelte-islands/docs/core-concepts/static-components))
+- skeletons are saved in a new format, in the store and in browsers, so the ones 1.x saved are ignored and learned again
 
 ### Added
 
@@ -22,6 +23,11 @@ Run `npx svelte-islands migrate` in your app. It moves the store and the other o
 - an `sv` add-on, `npx sv add @svelte-islands/sv`, which adds the plugin to a new app
 - `inspect` reports the bytes of a shell page's script
 - an island whose snippet renders only static components is inferred as `hydrate="never"`
+- skeletons fit their content more closely: text wraps like the text it stands for, images keep their width and aspect ratio, inline icons stay on their line, hidden content is left out, form controls and table columns stay even when empty, and the state attributes your CSS selects on (such as `data-state="open"` and `aria-expanded="true"`) are kept when both the name and the value come from a fixed list ([skeletons](https://firatciftci.github.io/svelte-islands/docs/core-concepts/skeletons))
+- the browser remembers how far off each skeleton was, for each range of widths, and pads it by that much the next time; it also measures table rows and sizes the spacer row from them, so `--island-item` is optional; on a test page with a card and a 30-row table, the first visit's layout shift went from 324 to 120 pixels, and every later visit's from 324 to under 1, in Chromium, Firefox, and WebKit ([fitting the content](https://firatciftci.github.io/svelte-islands/docs/core-concepts/skeletons#fitting-the-content))
+- skeletons are kept per part size as well as per name, so a short table and a long one under one name each get their own
+- after a deploy, a skeleton from an earlier build is used only while the page still has the styles for its scoped classes, so a component whose styles changed doesn't show an unstyled skeleton
+- `reserve` on `Island`, which reserves the height until a skeleton has been learned
 
 ### Fixed
 
