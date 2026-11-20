@@ -13,7 +13,7 @@
 -->
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
-  import { dev } from "$app/env";
+  import { browser, dev } from "$app/env";
   import { refreshAll } from "$app/navigation";
   import { page as kitPage } from "$app/state";
   import { flushSync, getAllContexts, onMount, untrack } from "svelte";
@@ -153,14 +153,16 @@
       media: media ?? null,
       prefetch,
       scope: scope ?? null,
-      page: () => ({
-        data: kitPage.data,
-        form: kitPage.form,
-        params: kitPage.params,
-        url: kitPage.url.href,
-        status: kitPage.status,
-        route: kitPage.route.id,
-      }),
+      page: browser
+        ? null
+        : () => ({
+            data: kitPage.data,
+            form: kitPage.form,
+            params: kitPage.params,
+            url: kitPage.url.href,
+            status: kitPage.status,
+            route: kitPage.route.id,
+          }),
     });
   });
 
