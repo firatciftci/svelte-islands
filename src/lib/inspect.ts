@@ -156,9 +156,10 @@ async function scriptSize(html: string, origin: string, fetcher: Fetcher) {
     return null;
   }
   const total = { raw: 0, gzip: 0 };
-  for (const size of await Promise.all(
+  const sizes = await Promise.all(
     files.map(async (file) => sizeAt(file, fetcher)),
-  )) {
+  );
+  for (const size of sizes) {
     total.raw += size?.raw ?? 0;
     total.gzip += size?.gzip ?? 0;
   }

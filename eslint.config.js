@@ -41,7 +41,7 @@ const tsTypeAwareOverrides = {
 };
 
 export default antfu({
-  ignores: ["fixtures/**", "site/**"],
+  ignores: ["fixtures/**", "site/**", "tests/unit/async/**"],
   stylistic: false,
   markdown: false,
   antislop: true,

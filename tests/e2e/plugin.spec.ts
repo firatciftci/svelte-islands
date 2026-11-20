@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { hydrated, watchErrors } from "./helpers.ts";
 
-
 function seeded(path: string) {
   return `${path}?seed=${crypto.randomUUID()}`;
 }

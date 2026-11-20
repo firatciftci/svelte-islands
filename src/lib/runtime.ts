@@ -230,7 +230,6 @@ type Batch = { found: Promise<Array<Fresh>>; taken: Map<string, number> };
 
 const freshened: { batch: Batch | null } = { batch: null };
 
-
 function tokensFor(wanted: Iterable<string>) {
   const found = new Map<string, Array<string>>();
   for (const element of document.querySelectorAll<HTMLElement>(
@@ -331,9 +330,11 @@ function arrivedOf(id: string): string | null | undefined {
     return undefined;
   }
   template.remove();
-  return template.hasAttribute("data-island-failed")
-    ? null
-    : template.innerHTML;
+  if (Object.hasOwn(template.dataset, "islandFailed")) {
+    return null;
+  }
+  // eslint-disable-next-line unicorn/prefer-dom-node-html-methods
+  return template.innerHTML;
 }
 
 export function streamedNow(id: string) {

@@ -152,10 +152,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [
     sveltekit(),
-    islands({
-      speculation: "prefetch",
-      viewTransitions: true,
-    }),
+    islands({ speculation: "prefetch", viewTransitions: true }),
   ],
 });
 ```

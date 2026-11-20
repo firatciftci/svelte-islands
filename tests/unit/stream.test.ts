@@ -35,32 +35,34 @@ describe("streamed islands", () => {
     server = await import("#lib/server.js");
     part = await import("#lib/part.js");
     ({ enter } = await import("../stubs/server.js"));
-    const component: { slow: Snippet<[never]> } = await import(
-      /* @vite-ignore */ ASYNC_COMPONENT
-    );
+    const component = (await import(/* @vite-ignore */ ASYNC_COMPONENT)) as {
+      slow: Snippet<[never]>;
+    };
     slow = component.slow;
   });
 
   function island(name: string, value: Record<string, unknown>) {
     const made = server.part(name, value);
-    const adopted = part.scope()?.adopt({
-      part: made,
-      key: name,
-      render: "streamed",
-      as: "div",
-      body: slow,
-      className: null,
-      why: null,
-      module: null,
-      hydrate: null,
-      reveal: "eager",
-      margin: null,
-      media: null,
-      prefetch: true,
-      scope: null,
-      context: new Map(),
-      page: null,
-    });
+    const adopted = part
+      .scope()
+      ?.adopt({
+        part: made,
+        key: name,
+        render: "streamed",
+        as: "div",
+        body: slow,
+        className: null,
+        why: null,
+        module: null,
+        hydrate: null,
+        reveal: "eager",
+        margin: null,
+        media: null,
+        prefetch: true,
+        scope: null,
+        context: new Map(),
+        page: null,
+      });
     return adopted?.html ?? "";
   }
 
@@ -100,7 +102,9 @@ describe("streamed islands", () => {
   function templates(text: string) {
     return text
       .slice(text.indexOf("</html>"))
-      .matchAll(/<template data-island-for="([^"]+)"([^>]*)>(.*?)<\/template>/gsu)
+      .matchAll(
+        /<template data-island-for="([^"]+)"([^>]*)>(.*?)<\/template>/gsu,
+      )
       .map(([, file, attributes = "", content = ""]) => ({
         file,
         attributes,
@@ -124,13 +128,14 @@ describe("streamed islands", () => {
     );
     const text = await response.text();
     const page = text.slice(0, text.indexOf("</html>"));
-    expect(page).toContain(`<script nonce="${NONCE}">globalThis.__svelteIslandsStream`);
+    expect(page).toContain(
+      `<script nonce="${NONCE}">globalThis.__svelteIslandsStream`,
+    );
     expect(page).not.toContain("<p>");
     const sent = templates(text);
-    expect(sent.map(({ content }) => content.replaceAll(/<!--.*?-->/gu, ""))).toStrictEqual([
-      "<p>quick</p>",
-      "<p>slow</p>",
-    ]);
+    expect(
+      sent.map(({ content }) => content.replaceAll(/<!--.*?-->/gu, "")),
+    ).toStrictEqual(["<p>quick</p>", "<p>slow</p>"]);
     const files = [second, first].map(
       (html) => /data-island-file="([^"]+)"/u.exec(html)?.[1],
     );
@@ -150,15 +155,18 @@ describe("streamed islands", () => {
       { streamTimeout: 30 },
     );
     const sent = templates(await response.text());
-    expect(sent.map(({ attributes, content }) => [attributes, content])).toStrictEqual([
+    expect(
+      sent.map(({ attributes, content }) => [attributes, content]),
+    ).toStrictEqual([
       [" data-island-failed", ""],
       [" data-island-failed", ""],
     ]);
-    expect(errors.mock.calls.map(([message]) => String(message).split("\n", 1)[0])).toStrictEqual([
-      "islands_stream_failed",
-      "islands_stream_failed",
-    ]);
-    expect(String(errors.mock.calls[1]?.[1])).toContain("streamTimeout (30 ms)");
+    expect(
+      errors.mock.calls.map(([message]) => String(message).split("\n", 1)[0]),
+    ).toStrictEqual(["islands_stream_failed", "islands_stream_failed"]);
+    expect(String(errors.mock.calls[1]?.[1])).toContain(
+      "streamTimeout (30 ms)",
+    );
   });
 
   it("tracks the parts an island reads after an await", async () => {
@@ -188,9 +196,13 @@ describe("streamed islands", () => {
               controller.enqueue(encoder.encode(page.slice(0, half)));
               await new Promise((resolve) => setTimeout(resolve, 40));
               controller.enqueue(encoder.encode(page.slice(half)));
-              controller.enqueue(encoder.encode("<script>kit.resolve(1)</script>"));
+              controller.enqueue(
+                encoder.encode("<script>kit.resolve(1)</script>"),
+              );
               await new Promise((resolve) => setTimeout(resolve, 20));
-              controller.enqueue(encoder.encode("<script>kit.resolve(2)</script>"));
+              controller.enqueue(
+                encoder.encode("<script>kit.resolve(2)</script>"),
+              );
               controller.close();
             },
           }),

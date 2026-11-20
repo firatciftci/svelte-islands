@@ -81,7 +81,7 @@ function call(
         ? found.handler
         : null;
   if (typeof handler !== "function") {
-    throw new Error(`the plugin has no ${hook} hook`);
+    throw new TypeError(`the plugin has no ${hook} hook`);
   }
   return Reflect.apply(handler, context, args);
 }
@@ -137,7 +137,9 @@ describe("the Vite plugin", () => {
     const context = { environment: environment("client"), warn: vi.fn() };
     const page = path.join(root, "src/routes/+page.svelte");
     const result = await call(main, "transform", context, PAGE, page);
-    expect(result).toMatchObject({ code: expect.stringContaining("module=") });
+    expect(result).toMatchObject({
+      code: expect.stringContaining("module=") as string,
+    });
     expect(context.warn).not.toHaveBeenCalled();
     expect(
       await call(
@@ -264,7 +266,7 @@ describe("the Vite plugin", () => {
       PAGE,
       path.join(root, "src/routes/b/+page.svelte"),
     );
-    expect(info.mock.calls.map(([line]) => line)).toStrictEqual([
+    expect(info.mock.calls.map(([line]) => line as string)).toStrictEqual([
       "svelte-islands: src/routes/+page.svelte:7: the island never hydrates, because nothing in it can change",
     ]);
   });
@@ -323,33 +325,77 @@ describe("the Vite plugin", () => {
     const context = (consumer: "client" | "server") => ({
       environment: environment(consumer),
       warn: vi.fn(),
-      addWatchFile: (file: string) => watched.push(file),
+      addWatchFile: (file: string) => {
+        watched.push(file);
+      },
       resolve: async (source: string, importer: string) => ({
-        id: path.resolve(path.dirname(importer), source.replace("$lib", lib)),
+        id: path.resolve(
+          path.dirname(importer),
+          source.replace("$lib", () => lib),
+        ),
       }),
     });
     const page = path.join(root, "src/routes/+page.svelte");
     const code = `<script lang="ts">\n  import Card from "$lib/Card.svelte";\n  import Counter from "$lib/Counter.svelte";\n</script>\n\n<Card title="Hello" />\n<Counter />\n`;
     for (const consumer of ["server", "client"] as const) {
-      expect(await call(main, "transform", context(consumer), code, page)).toBeNull();
+      expect(
+        await call(main, "transform", context(consumer), code, page),
+      ).toBeNull();
     }
-    const client = await call(adopt, "transform", context("client"), code, page);
+    const client = await call(
+      adopt,
+      "transform",
+      context("client"),
+      code,
+      page,
+    );
     expect(client).toMatchObject({
-      code: expect.stringContaining('load={() => import("$lib/Card.svelte")}'),
+      code: expect.stringContaining(
+        'load={() => import("$lib/Card.svelte")}',
+      ) as string,
     });
-    expect(String((client as { code: string }).code)).toContain("<Counter />");
+    expect((client as { code: string }).code).toContain("<Counter />");
     expect(watched).toContain(path.join(lib, "Badge.svelte"));
-    expect(await call(adopt, "transform", context("server"), code, page)).toMatchObject({
-      code: expect.stringContaining("component={Card}"),
+    expect(
+      await call(adopt, "transform", context("server"), code, page),
+    ).toMatchObject({
+      code: expect.stringContaining("component={Card}") as string,
     });
     const card = path.join(lib, "Card.svelte");
-    await call(main, "transform", context("client"), readFileSync(card, "utf8"), card);
-    expect(await call(adopt, "transform", context("client"), readFileSync(card, "utf8"), card)).toBeNull();
+    await call(
+      main,
+      "transform",
+      context("client"),
+      readFileSync(card, "utf8"),
+      card,
+    );
+    expect(
+      await call(
+        adopt,
+        "transform",
+        context("client"),
+        readFileSync(card, "utf8"),
+        card,
+      ),
+    ).toBeNull();
     const off = islands({ staticComponents: false });
     const offMain = named(off, "svelte-islands");
-    call(offMain, "configResolved", {}, { root, command: "build", plugins: off });
+    call(
+      offMain,
+      "configResolved",
+      {},
+      { root, command: "build", plugins: off },
+    );
     await call(offMain, "transform", context("client"), code, page);
-    expect(await call(named(off, "svelte-islands:static"), "transform", context("client"), code, page)).toBeNull();
+    expect(
+      await call(
+        named(off, "svelte-islands:static"),
+        "transform",
+        context("client"),
+        code,
+        page,
+      ),
+    ).toBeNull();
   });
 
   it("installs the handle and the transport into Kit's generated modules", () => {
@@ -367,7 +413,10 @@ describe("the Vite plugin", () => {
     expect(server).toContain("handle: __islands.handle(handle),");
     expect(server).toContain("transport: __islands.transport(transport)\n\t};");
     for (const [code, inner] of [
-      [`export const hooks = {\n\ttransport: universal_hooks.transport || {}\n};`, "universal_hooks.transport || {}"],
+      [
+        `export const hooks = {\n\ttransport: universal_hooks.transport || {}\n};`,
+        "universal_hooks.transport || {}",
+      ],
       [`export const hooks = {\n\ttransport: {}\n};`, "{}"],
     ] as const) {
       const client = call(
@@ -401,7 +450,12 @@ describe("the Vite plugin", () => {
     for (const hooksOn of [true, false]) {
       const plugins = islands({ hooks: hooksOn });
       const main = named(plugins, "svelte-islands");
-      call(main, "configResolved", {}, { root: "/app", command: "build", plugins });
+      call(
+        main,
+        "configResolved",
+        {},
+        { root: "/app", command: "build", plugins },
+      );
       const hooks = named(plugins, "svelte-islands:hooks");
       const server = call(
         hooks,
@@ -428,25 +482,50 @@ describe("the Vite plugin", () => {
   it("builds the handle from the plugin's options, the base path, and src/islands.server", async () => {
     const root = scratch();
     mkdirSync(path.join(root, "src"), { recursive: true });
-    writeFileSync(path.join(root, "src/islands.server.ts"), "export const store = null;\n");
+    writeFileSync(
+      path.join(root, "src/islands.server.ts"),
+      "export const store = null;\n",
+    );
     const plugins = islands({ speculation: "prerender", inline: 100 });
     const main = named(plugins, "svelte-islands");
     const kit = {
       name: "vite-plugin-sveltekit-setup",
-      api: { options: { paths: { base: "/docs" }, files: { src: path.join(root, "src") } } },
+      api: {
+        options: {
+          paths: { base: "/docs" },
+          files: { src: path.join(root, "src") },
+        },
+      },
     };
-    call(main, "configResolved", {}, { root, command: "build", plugins: [kit, ...plugins] });
-    const server = String(
-      await call(main, "load", { environment: environment("server") }, "\0svelte-islands:server"),
+    call(
+      main,
+      "configResolved",
+      {},
+      { root, command: "build", plugins: [kit, ...plugins] },
     );
-    expect(server).toContain(`import * as app from ${JSON.stringify(path.join(root, "src/islands.server.ts"))};`);
+    const server = String(
+      await call(
+        main,
+        "load",
+        { environment: environment("server") },
+        "\0svelte-islands:server",
+      ),
+    );
+    expect(server).toContain(
+      `import * as app from ${JSON.stringify(path.join(root, "src/islands.server.ts"))};`,
+    );
     expect(server).toContain('"speculation":"prerender"');
     expect(
       server.split("\n").find((line) => line.includes("islandsHandle({")),
     ).not.toContain('"inline"');
     expect(server).toContain('{"inline":100,"prefix":"/docs/_parts/"}');
     const client = String(
-      await call(main, "load", { environment: environment("client") }, "\0svelte-islands:client"),
+      await call(
+        main,
+        "load",
+        { environment: environment("client") },
+        "\0svelte-islands:client",
+      ),
     );
     expect(client).toContain('{"inline":100,"prefix":"/docs/_parts/"}');
     expect(client).not.toContain("speculation");

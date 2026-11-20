@@ -270,12 +270,7 @@ describe("the page script on a page with csr = false", () => {
 
   it("still starts the islands when the page script fails to load", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    page(
-      [sentOf(partOf("a"), "m1", "static", null)],
-      [],
-      undefined,
-      script,
-    );
+    page([sentOf(partOf("a"), "m1", "static", null)], [], undefined, script);
     start(load, loadScript);
     await settled();
     expect(fake.calls.map((call) => call.mode)).toStrictEqual(["awaken"]);

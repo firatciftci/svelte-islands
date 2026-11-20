@@ -733,7 +733,9 @@ describe("the page script on a shell page", () => {
     expect(script.source).not.toContain("<Island");
     expect(script.source).not.toContain("./table.svelte");
     expect(script.source).not.toContain('from "svelte-islands"');
-    expect(script.source).toContain('import { page } from "svelte-islands/shell";');
+    expect(script.source).toContain(
+      'import { page } from "svelte-islands/shell";',
+    );
     expect(script.source).toContain('Symbol.for("svelte-islands:expose")');
     expect(script.source).toContain("get count() { return count; }");
     expect(script.source).toContain("set count(value) { count = value; }");
@@ -771,7 +773,11 @@ describe("the page script on a shell page", () => {
       `${SCRIPT}\n  import { secret } from "$lib/server/keys";\n  void secret;`,
       MARKUP,
     ],
-    ["await outside a function", `${SCRIPT}\n  await Promise.resolve();`, MARKUP],
+    [
+      "await outside a function",
+      `${SCRIPT}\n  await Promise.resolve();`,
+      MARKUP,
+    ],
   ] as const) {
     it(`falls back to copies of the page's values when the script uses ${why}`, () => {
       const extracted = shell(page(script, markup));

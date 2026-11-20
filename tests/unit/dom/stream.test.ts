@@ -26,7 +26,7 @@ function arrive(id: string, html: string | null, needs?: string) {
   const template = document.createElement("template");
   template.dataset.islandFor = id;
   if (html == null) {
-    template.setAttribute("data-island-failed", "");
+    template.dataset.islandFailed = "";
   } else {
     template.innerHTML = html;
   }
@@ -39,11 +39,12 @@ function arrive(id: string, html: string | null, needs?: string) {
 describe("the streamed island script", () => {
   beforeEach(() => {
     scope.__svelteIslands = {};
+    // eslint-disable-next-line ts/no-implied-eval, ts/no-unsafe-call, no-new-func
     new Function(STREAM)();
   });
 
   afterEach(() => {
-    document.body.innerHTML = "";
+    document.body.replaceChildren();
   });
 
   it("swaps the HTML into place before the page hydrates", () => {

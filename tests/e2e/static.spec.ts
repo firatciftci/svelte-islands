@@ -36,20 +36,27 @@ async function snapshot(page: Page) {
       return "";
     }
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-    const comments: Array<Node> = [];
+    const comments: Array<Comment> = [];
     while (walker.nextNode() != null) {
-      comments.push(walker.currentNode);
+      if (walker.currentNode instanceof Comment) {
+        comments.push(walker.currentNode);
+      }
     }
     for (const comment of comments) {
-      comment.parentNode?.removeChild(comment);
+      comment.remove();
     }
     for (const element of root.querySelectorAll("[class]")) {
-      element.setAttribute("class", [...element.classList].sort().join(" "));
+      element.setAttribute(
+        "class",
+        [...element.classList]
+          .toSorted((left, right) => (left < right ? -1 : Number(left > right)))
+          .join(" "),
+      );
     }
     for (const element of root.querySelectorAll("*")) {
       const attributes = [...element.attributes]
         .map((attribute) => [attribute.name, attribute.value] as const)
-        .sort(([a], [b]) => a.localeCompare(b));
+        .toSorted(([a], [b]) => a.localeCompare(b));
       for (const [name] of attributes) {
         element.removeAttribute(name);
       }
@@ -57,7 +64,8 @@ async function snapshot(page: Page) {
         element.setAttribute(name, value);
       }
     }
-    return root.innerHTML
+    return root
+      .getHTML()
       .replaceAll(/>\s+</gu, "><")
       .replaceAll(/\s+/gu, " ")
       .trim();
@@ -67,7 +75,9 @@ async function snapshot(page: Page) {
 async function press(page: Page, times: number) {
   for (let index = 1; index <= times; index++) {
     await page.getByTestId("more").click();
-    await expect(page.getByRole("heading", { name: `Count ${index}` })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: `Count ${index}` }),
+    ).toBeVisible();
   }
 }
 

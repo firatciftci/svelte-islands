@@ -21,7 +21,10 @@ type Page = Component<{ data: Data }>;
 
 const rendered = { statics: 0 };
 
-function renderStatic(component: Component<Record<string, unknown>>, props: Record<string, unknown>) {
+function renderStatic(
+  component: Component<Record<string, unknown>>,
+  props: Record<string, unknown>,
+) {
   rendered.statics++;
   return render(component, { props }).body.replaceAll(MARKERS, "");
 }
@@ -51,11 +54,15 @@ function leafMarkup(draw: Draw, index: number, depth: number): string {
   if (depth > 0) {
     const deeper = () => leafMarkup(draw, index, depth - 1);
     nodes.push(
-      () => `{#if count > 2}<em>${deeper()}</em>{:else}<span>${deeper()}</span>{/if}`,
-      () => `{#each items as item, i (i)}<small data-item={item}>{item}{i}${deeper()}</small>{/each}`,
+      () =>
+        `{#if count > 2}<em>${deeper()}</em>{:else}<span>${deeper()}</span>{/if}`,
+      () =>
+        `{#each items as item, i (i)}<small data-item={item}>{item}{i}${deeper()}</small>{/each}`,
     );
   }
-  return Array.from({ length: draw.int(1, 3) }, () => pick(draw, nodes)()).join("");
+  return Array.from({ length: draw.int(1, 3) }, () => pick(draw, nodes)()).join(
+    "",
+  );
 }
 
 function leafSource(draw: Draw, index: number) {
@@ -100,10 +107,14 @@ function pageSource(draw: Draw, leaves: number) {
     () => `<p>{data.title}: ${use(draw, leaves, null)}</p>`,
     () =>
       `<ul>{#each data.items as item, i (i)}<li>${use(draw, leaves, "item")}</li>{/each}</ul>`,
-    () => `{#if data.count > 1}<section>${use(draw, leaves, null)}</section>{/if}`,
-    () => `<div>${use(draw, leaves, null)} and ${use(draw, leaves, null)}</div>`,
+    () =>
+      `{#if data.count > 1}<section>${use(draw, leaves, null)}</section>{/if}`,
+    () =>
+      `<div>${use(draw, leaves, null)} and ${use(draw, leaves, null)}</div>`,
   ];
-  const body = Array.from({ length: draw.int(1, 4) }, () => pick(draw, blocks)()).join("\n");
+  const body = Array.from({ length: draw.int(1, 4) }, () =>
+    pick(draw, blocks)(),
+  ).join("\n");
   return `<script>
 ${imports}
   const { data } = $props();
@@ -129,7 +140,9 @@ const cases = fc.tuple(
     };
     const leaves = draw.int(1, 3);
     return {
-      leaves: Array.from({ length: leaves }, (_, index) => leafSource(draw, index)),
+      leaves: Array.from({ length: leaves }, (_, index) =>
+        leafSource(draw, index),
+      ),
       page: pageSource(draw, leaves),
     };
   }),
@@ -139,10 +152,17 @@ const cases = fc.tuple(
 
 const made = { count: 0 };
 
-function compiled(source: string, filename: string, target: "client" | "server") {
+function compiled(
+  source: string,
+  filename: string,
+  target: "client" | "server",
+) {
   return compile(source, { filename, generate: target, dev: true })
-    .js.code.replaceAll(/"\.\/part\.js"/gu, JSON.stringify(PART))
-    .replaceAll(/"(\.\/[\w-]+)\.svelte"/gu, `"$1.${target}.js"`);
+    .js.code.replaceAll('"./part.js"', () => JSON.stringify(PART))
+    .replaceAll(
+      /"(\.\/[\w-]+)\.svelte"/gu,
+      (_match: string, name: string) => `"${name}.${target}.js"`,
+    );
 }
 
 async function build(leaves: ReadonlyArray<string>, page: string) {
@@ -158,27 +178,49 @@ async function build(leaves: ReadonlyArray<string>, page: string) {
   );
   const file = path.join(dir, "Page.svelte");
   for (const target of ["client", "server"] as const) {
-    await writeFile(path.join(dir, `host.${target}.js`), compiled(host, HOST, target));
+    await writeFile(
+      path.join(dir, `host.${target}.js`),
+      compiled(host, HOST, target),
+    );
     for (const [index, leaf] of leaves.entries()) {
       await writeFile(
         path.join(dir, `Leaf${index}.${target}.js`),
         compiled(leaf, path.join(dir, `Leaf${index}.svelte`), target),
       );
     }
-    const adopted = adoptStatics(page, file, target, sites, "./host.svelte")?.code;
+    const adopted = adoptStatics(
+      page,
+      file,
+      target,
+      sites,
+      "./host.svelte",
+    )?.code;
     if (adopted == null) {
       throw new Error("expected the page to adopt its static components");
     }
-    await writeFile(path.join(dir, `Page.${target}.js`), compiled(adopted, file, target));
-    await writeFile(path.join(dir, `Plain.${target}.js`), compiled(page, file, target));
+    await writeFile(
+      path.join(dir, `Page.${target}.js`),
+      compiled(adopted, file, target),
+    );
+    await writeFile(
+      path.join(dir, `Plain.${target}.js`),
+      compiled(page, file, target),
+    );
   }
   const load = async (name: string) =>
-    ((await import(/* @vite-ignore */ path.join(dir, name))) as { default: Page }).default;
+    (
+      (await import(/* @vite-ignore */ path.join(dir, name))) as {
+        default: Page;
+      }
+    ).default;
   return { load };
 }
 
 function normalized(html: string) {
-  return html.replaceAll(/<!--.*?-->/gsu, "").replaceAll(/\s+/gu, " ").trim();
+  return html
+    .replaceAll(/<!--.*?-->/gsu, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
 }
 
 async function settle() {
@@ -192,7 +234,7 @@ function fresh(component: Page, data: Data) {
   const target = document.createElement("div");
   const instance = mount(component, { target, props: { data } });
   flushSync();
-  const html = normalized(target.innerHTML);
+  const html = normalized(target.getHTML());
   void unmount(instance);
   return html;
 }
@@ -211,9 +253,14 @@ describe("static components", () => {
         const { load } = await build(leaves, page);
         rendered.statics = 0;
         provideStatic(renderStatic);
-        const server = render(await load("Page.server.js"), { props: { data: first } }).body;
+        const server = render(await load("Page.server.js"), {
+          props: { data: first },
+        }).body;
         expect(normalized(server)).toBe(
-          normalized(render(await load("Plain.server.js"), { props: { data: first } }).body),
+          normalized(
+            render(await load("Plain.server.js"), { props: { data: first } })
+              .body,
+          ),
         );
         provideStatic(null);
         document.head.innerHTML = `<meta name="svelte-islands-static" content="${rendered.statics}">`;
@@ -227,13 +274,15 @@ describe("static components", () => {
         const props = $state({ data: first });
         const instance = hydrate(built.adoptedClient, { target, props });
         await settle();
-        expect(normalized(target.innerHTML)).toBe(fresh(built.plainClient, first));
+        expect(normalized(target.getHTML())).toBe(
+          fresh(built.plainClient, first),
+        );
         props.data = next;
         const wanted = fresh(built.plainClient, next);
         await vi.waitFor(
           () => {
             flushSync();
-            expect(normalized(target.innerHTML)).toBe(wanted);
+            expect(normalized(target.getHTML())).toBe(wanted);
           },
           { timeout: 3000, interval: 20 },
         );

@@ -26,8 +26,8 @@
     "access": "public"
   },
   "files": [
-    "dist",
-    "README.md"
+    "README.md",
+    "dist"
   ],
   "scripts": {
     "build": "tsdown src/index.ts --format esm --dts false"

@@ -40,5 +40,7 @@
       <Row name="counted" value={count} />
     </tbody>
   </table>
-  <p data-testid="sentence">Hello <Term text="world" />, and <Term text="count {count}" />.</p>
+  <p data-testid="sentence">
+    Hello <Term text="world" />, and <Term text="count {count}" />.
+  </p>
 </main>

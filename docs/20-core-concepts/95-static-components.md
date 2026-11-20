@@ -8,10 +8,11 @@ Most components in a page change nothing: a badge, a table row, and a term with 
 Nothing in your code changes to make this happen. Write the component as you normally would:
 
 ```svelte
-/// file: src/lib/Badge.svelte
 <script lang="ts">
   const { label }: { label: string } = $props();
 </script>
+
+/// file: src/lib/Badge.svelte
 
 <span class="badge">{label}</span>
 
@@ -25,12 +26,13 @@ Nothing in your code changes to make this happen. Write the component as you nor
 Then use it wherever you like:
 
 ```svelte
-/// file: src/routes/+page.svelte
 <script lang="ts">
   import Badge from "$lib/Badge.svelte";
 
   const { data } = $props();
 </script>
+
+/// file: src/routes/+page.svelte
 
 <ul>
   {#each data.tags as tag (tag)}
@@ -52,10 +54,11 @@ The plugin checks each `.svelte` file, and caches the result by the file's conte
 This component fails the test, because it has state and a handler. The plugin leaves it alone, and it stays an ordinary component:
 
 ```svelte
-/// file: src/lib/Clicker.svelte
 <script lang="ts">
   let count = $state(0);
 </script>
+
+/// file: src/lib/Clicker.svelte
 
 <button onclick={() => (count += 1)}>Clicked {count} times</button>
 ```
@@ -71,10 +74,11 @@ On a page, layout, or component, each use of a static component compiles differe
 There's no wrapper element, so a static component works inside a `<table>`, a `<ul>`, or a `<p>`, and its scoped styles still apply. A table row is a good example, since it can't sit inside a `<div>`:
 
 ```svelte
-/// file: src/lib/Row.svelte
 <script lang="ts">
   const { name, value }: { name: string; value: number } = $props();
 </script>
+
+/// file: src/lib/Row.svelte
 
 <tr>
   <td>{name}</td>
@@ -83,12 +87,13 @@ There's no wrapper element, so a static component works inside a `<table>`, a `<
 ```
 
 ```svelte
-/// file: src/routes/+page.svelte
 <script lang="ts">
   import Row from "$lib/Row.svelte";
 
   const { data } = $props();
 </script>
+
+/// file: src/routes/+page.svelte
 
 <table>
   <tbody>

@@ -1,11 +1,12 @@
 import type { RequestEvent } from "@sveltejs/kit";
-import { brotliDecompressSync } from "node:zlib";
 import type { Snippet } from "svelte";
+import type * as SvelteServer from "svelte/server";
+import { Buffer } from "node:buffer";
+import { brotliDecompressSync } from "node:zlib";
 import { createRawSnippet } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PartModule from "#lib/part.js";
 import type * as ServerModule from "#lib/server.js";
-import type * as SvelteServer from "svelte/server";
 import type { Store } from "#lib/server.js";
 
 function raw(html: string): Snippet<[never]> {
@@ -388,7 +389,9 @@ describe("the part server", () => {
     });
 
     it("answers 503 with retry-after when too many are waiting", async () => {
-      const handler = server.islandsHandle({ rebuild: { concurrency: 1, queue: 0 } });
+      const handler = server.islandsHandle({
+        rebuild: { concurrency: 1, queue: 0 },
+      });
       let open = () => {};
       const fetcher = vi.fn(
         async () =>
@@ -902,7 +905,9 @@ describe("pages without SvelteKit's client", () => {
     const handler = server.islandsHandle({ store });
     await page(handler, `<html><body>${KIT}</body></html>`, () => {
       for (let index = 0; index < 300; index++) {
-        part.scope()?.skeleton("row", `row:${index}`, () => `<p>row ${index}</p>`);
+        part
+          .scope()
+          ?.skeleton("row", `row:${index}`, () => `<p>row ${index}</p>`);
       }
     });
     await vi.waitFor(() => {
@@ -938,24 +943,26 @@ describe("pages without SvelteKit's client", () => {
     await page(handler, `<html><body>${KIT}</body></html>`, () => {
       const made = server.part("twice", { rows: "x".repeat(8000) });
       for (const key of ["first", "second"]) {
-        part.scope()?.adopt({
-          part: made,
-          key,
-          render: "server",
-          as: "div",
-          body: raw("<p>twice</p>"),
-          className: null,
-          why: null,
-          module: "abc123",
-          hydrate: null,
-          reveal: "visible",
-          margin: null,
-          media: null,
-          prefetch: true,
-          scope: null,
-          context: new Map(),
-          page: null,
-        });
+        part
+          .scope()
+          ?.adopt({
+            part: made,
+            key,
+            render: "server",
+            as: "div",
+            body: raw("<p>twice</p>"),
+            className: null,
+            why: null,
+            module: "abc123",
+            hydrate: null,
+            reveal: "visible",
+            margin: null,
+            media: null,
+            prefetch: true,
+            scope: null,
+            context: new Map(),
+            page: null,
+          });
       }
     });
     vi.doUnmock("svelte/server");
@@ -1075,38 +1082,40 @@ describe("pages without SvelteKit's client", () => {
       handler,
       '<head><script nonce="abc">kit()</script></head><body></body>',
       () => {
-        part.scope()?.adopt({
-          part: server.part("scripted", { rows: "x".repeat(8000) }),
-          key: "scripted",
-          render: "server",
-          as: "div",
-          body: raw("<p>scripted</p>"),
-          className: null,
-          why: null,
-          module: "abc123",
-          hydrate: null,
-          reveal: "visible",
-          margin: null,
-          media: null,
-          prefetch: true,
-          scope: {
-            [Symbol.for("svelte-islands:scope")]: {
-              instance: {},
-              own: [],
-              script: "page-script",
-              live: [],
+        part
+          .scope()
+          ?.adopt({
+            part: server.part("scripted", { rows: "x".repeat(8000) }),
+            key: "scripted",
+            render: "server",
+            as: "div",
+            body: raw("<p>scripted</p>"),
+            className: null,
+            why: null,
+            module: "abc123",
+            hydrate: null,
+            reveal: "visible",
+            margin: null,
+            media: null,
+            prefetch: true,
+            scope: {
+              [Symbol.for("svelte-islands:scope")]: {
+                instance: {},
+                own: [],
+                script: "page-script",
+                live: [],
+              },
             },
-          },
-          context: new Map(),
-          page: () => ({
-            data: {},
-            form: null,
-            params: {},
-            url: `${ORIGIN}/page`,
-            status: 200,
-            route: "/page",
-          }),
-        });
+            context: new Map(),
+            page: () => ({
+              data: {},
+              form: null,
+              params: {},
+              url: `${ORIGIN}/page`,
+              status: 200,
+              route: "/page",
+            }),
+          });
       },
     );
     expect(html).toContain(
@@ -1312,11 +1321,15 @@ describe("pages without SvelteKit's client", () => {
     });
     const stuck = vi.fn(async () => new Promise<Response>(() => {}));
     expect((await askFresh(handler, "/slow", stuck)).status).toBe(502);
-    expect((await askFresh(handler, "/about", freshRender(0))).status).toBe(200);
+    expect((await askFresh(handler, "/about", freshRender(0))).status).toBe(
+      200,
+    );
   });
 
   it("keep answering a page that has fresh islands, even when the queue is full", async () => {
-    const handler = server.islandsHandle({ rebuild: { concurrency: 1, queue: 0 } });
+    const handler = server.islandsHandle({
+      rebuild: { concurrency: 1, queue: 0 },
+    });
     const cart = freshRender(1);
     expect((await askFresh(handler, "/shop", cart)).status).toBe(200);
     let open = () => {};
@@ -1415,34 +1428,32 @@ describe("fresh islands with a reader", () => {
       islands = 1,
       scope = { label: "Cart" },
       module = "cart01",
-    }: {
-      islands?: number;
-      scope?: object | null;
-      module?: string;
-    } = {},
+    }: { islands?: number; scope?: object | null; module?: string } = {},
   ) {
     enter(eventFor("/shop"));
     const tokens: Array<string | null> = [];
     for (let index = 0; index < islands; index++) {
       const made = await server.fresh("cart", read, { items: 0 });
-      const adopted = part.scope()?.adopt({
-        part: made,
-        key: `cart-${index}`,
-        render: "fresh",
-        as: "div",
-        body: raw("<p>0 items</p>"),
-        className: null,
-        why: null,
-        module,
-        hydrate: null,
-        reveal: "visible",
-        margin: null,
-        media: null,
-        prefetch: true,
-        scope,
-        context: new Map(),
-        page: null,
-      });
+      const adopted = part
+        .scope()
+        ?.adopt({
+          part: made,
+          key: `cart-${index}`,
+          render: "fresh",
+          as: "div",
+          body: raw("<p>0 items</p>"),
+          className: null,
+          why: null,
+          module,
+          hydrate: null,
+          reveal: "visible",
+          margin: null,
+          media: null,
+          prefetch: true,
+          scope,
+          context: new Map(),
+          page: null,
+        });
       tokens.push(adopted?.token ?? null);
     }
     return tokens;
@@ -1538,7 +1549,10 @@ describe("fresh islands with a reader", () => {
 
   it("gives a reader the visitor's request and the page's URL", async () => {
     const read = vi.fn((event: RequestEvent, page: URL) => ({
-      items: event.url.pathname === "/_parts/fresh" && page.pathname === "/shop" ? 1 : 0,
+      items:
+        event.url.pathname === "/_parts/fresh" && page.pathname === "/shop"
+          ? 1
+          : 0,
     }));
     const cart = server.reader(read);
     const handler = server.islandsHandle({ key: "test", readers: { cart } });
@@ -1569,9 +1583,16 @@ describe("fresh islands with a reader", () => {
     });
     const event = eventFor("/_parts/fresh", { method: "POST" });
     Object.assign(event, {
-      request: new Request(event.url, { method: "POST", body, duplex: "half" } as RequestInit),
+      request: new Request(event.url, {
+        method: "POST",
+        body,
+        duplex: "half",
+      } as RequestInit),
     });
-    const response = await handler({ event, resolve: async () => new Response("page") });
+    const response = await handler({
+      event,
+      resolve: async () => new Response("page"),
+    });
     expect(response.status).toBe(404);
     expect(pulled.count).toBeLessThan(10);
   });
@@ -1582,7 +1603,7 @@ describe("fresh islands with a reader", () => {
     const handler = server.islandsHandle({ key: "test", readers: { cart } });
     counted();
     const token = (await tokensFrom(cart))[0] ?? "";
-    const [payload = "", signature = ""] = token.split(".");
+    const [payload = "", signature = ""] = token.split(".", 2);
     const changed = Buffer.from(
       Buffer.from(payload, "base64url")
         .toString("utf8")
@@ -1616,7 +1637,12 @@ describe("fresh islands with a reader", () => {
     expect((await ask(handler, [token, "nonsense"])).isWholePage).toBe(true);
     expect((await ask(handler, [])).isWholePage).toBe(true);
     expect(
-      (await ask(handler, Array.from({ length: 65 }, () => token))).isWholePage,
+      (
+        await ask(
+          handler,
+          Array.from({ length: 65 }, () => token),
+        )
+      ).isWholePage,
     ).toBe(true);
   });
 
@@ -1625,9 +1651,9 @@ describe("fresh islands with a reader", () => {
     server.islandsHandle({ key: "test", readers: { cart } });
     counted();
     expect(await tokensFrom(() => ({ items: 2 }))).toStrictEqual([null]);
-    expect(
-      await tokensFrom(server.reader(() => ({ items: 2 }))),
-    ).toStrictEqual([null]);
+    expect(await tokensFrom(server.reader(() => ({ items: 2 })))).toStrictEqual(
+      [null],
+    );
   });
 
   it("gives no token when the island's code isn't registered, or its scope can't be sent", async () => {
@@ -1757,11 +1783,11 @@ describe("tracing", () => {
     );
     expect(spans[0]?.attributes).toMatchObject({
       "svelte-islands.part.serialize.name": "rows",
-      "svelte-islands.part.serialize.bytes": expect.any(Number),
+      "svelte-islands.part.serialize.bytes": expect.any(Number) as number,
     });
     expect(spans[1]?.attributes).toMatchObject({
       "svelte-islands.page.islands": 0,
-      "svelte-islands.page.external_bytes": expect.any(Number),
+      "svelte-islands.page.external_bytes": expect.any(Number) as number,
       "svelte-islands.page.shell": true,
     });
   });

@@ -57,7 +57,9 @@ test.describe("streamed islands", () => {
   test("swap in on a page without SvelteKit's client", async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto("/streamed/shell");
-    await expect(page.getByTestId("slow").getByText("slow arrived")).toBeVisible();
+    await expect(
+      page.getByTestId("slow").getByText("slow arrived"),
+    ).toBeVisible();
     await press(page, "slow");
     await press(page, "quick");
     expect(errors).toStrictEqual([]);

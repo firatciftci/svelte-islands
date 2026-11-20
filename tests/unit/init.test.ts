@@ -18,7 +18,9 @@ describe("init's store", () => {
     const after = islandsServer(null, "redis") ?? "";
     expect(isValid(after)).toBe(true);
     expect(after).toContain('import { Redis } from "ioredis";');
-    expect(after).toContain("export const store = compressed(redisStore(client,");
+    expect(after).toContain(
+      "export const store = compressed(redisStore(client,",
+    );
   });
 
   it("adds an R2 store to a file that has other exports, once", () => {
@@ -34,7 +36,10 @@ describe("init's store", () => {
 
   it("picks a client name the file doesn't use", () => {
     const after =
-      islandsServer(`const client = "web";\nexport const vary = () => client;\n`, "redis") ?? "";
+      islandsServer(
+        `const client = "web";\nexport const vary = () => client;\n`,
+        "redis",
+      ) ?? "";
     expect(after).toContain("const client2 = new Redis(REDIS_URL);");
   });
 
@@ -46,7 +51,10 @@ describe("init's store", () => {
 describe("init's plugin", () => {
   it("gives the plugin more memory for an R2 store", () => {
     expect(
-      vite(`import { sveltekit } from "@sveltejs/kit/vite";\nexport default { plugins: [sveltekit()] };\n`, "r2"),
+      vite(
+        `import { sveltekit } from "@sveltejs/kit/vite";\nexport default { plugins: [sveltekit()] };\n`,
+        "r2",
+      ),
     ).toContain("islands({ memory: 16 * 1024 * 1024 })");
   });
 });
@@ -61,7 +69,12 @@ describe("init in an app", () => {
         `import { sveltekit } from "@sveltejs/kit/vite";\n\nexport default { plugins: [sveltekit()] };\n`,
       );
       const lines: Array<string> = [];
-      const io = { out: (line: string) => lines.push(line), err: () => {} };
+      const io = {
+        out: (line: string) => {
+          lines.push(line);
+        },
+        err: () => {},
+      };
       expect(await run([root, "--store", "r2"], io)).toBe(0);
       expect(
         await readFile(path.join(root, "src/islands.server.js"), "utf8"),

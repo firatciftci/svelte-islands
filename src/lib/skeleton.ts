@@ -47,77 +47,109 @@ function tagEnd(html: string, from: number) {
   return -1;
 }
 
+function commentEnd(html: string, at: number) {
+  const close = html.indexOf("-->", at + 4);
+  return close === -1 ? html.length : close + 3;
+}
+
+function tagNameEnd(html: string, nameAt: number, end: number) {
+  let nameEnd = nameAt;
+  while (nameEnd < end && !NAME_END.test(html[nameEnd] ?? "")) {
+    nameEnd++;
+  }
+  return nameEnd;
+}
+
+function* flush(pending: { text: string }): Generator<Token> {
+  if (pending.text === "") {
+    return;
+  }
+
+  yield { kind: "text" as const, text: pending.text };
+  pending.text = "";
+}
+
+function* rawText(
+  html: string,
+  from: number,
+  tag: string,
+): Generator<Token, number> {
+  const closing = new RegExp(`</${tag}`, "giu");
+  closing.lastIndex = from;
+  const close = closing.exec(html)?.index ?? -1;
+  const stop = close === -1 ? html.length : close;
+  if (stop > from) {
+    yield { kind: "text", text: html.slice(from, stop) };
+  }
+  return stop;
+}
+
+function* openTag(
+  html: string,
+  tag: string,
+  inside: string,
+  from: number,
+): Generator<Token, number> {
+  const trimmed = inside.trimEnd();
+  const isSelfClosing = trimmed.endsWith("/");
+  yield {
+    kind: "open",
+    tag,
+    attributes: isSelfClosing ? trimmed.slice(0, -1) : inside,
+    isSelfClosing,
+  };
+  if (!isSelfClosing && RAW_TEXT.has(tag)) {
+    return yield* rawText(html, from, tag);
+  }
+  return from;
+}
+
+function* markup(
+  html: string,
+  at: number,
+  pending: { text: string },
+): Generator<Token, number> {
+  if (html.startsWith("<!--", at)) {
+    return commentEnd(html, at);
+  }
+  const isClosing = html[at + 1] === "/";
+  const nameAt = at + (isClosing ? 2 : 1);
+  if (!NAME_START.test(html[nameAt] ?? "")) {
+    pending.text += "<";
+    return at + 1;
+  }
+  const end = tagEnd(html, nameAt);
+  if (end === -1) {
+    pending.text += html.slice(at);
+    return html.length;
+  }
+  const nameEnd = tagNameEnd(html, nameAt, end);
+  const tag = html.slice(nameAt, nameEnd).toLowerCase();
+  if (!TAG_NAME.test(tag)) {
+    pending.text += html.slice(at, end + 1);
+    return end + 1;
+  }
+  yield* flush(pending);
+  if (isClosing) {
+    yield { kind: "close", tag };
+    return end + 1;
+  }
+  return yield* openTag(html, tag, html.slice(nameEnd, end), end + 1);
+}
+
 function* tokens(html: string): Generator<Token> {
   let at = 0;
-  let text = "";
-  const flush = function* () {
-    if (text !== "") {
-      yield { kind: "text" as const, text };
-      text = "";
-    }
-  };
+  const pending = { text: "" };
   while (at < html.length) {
     const next = html.indexOf("<", at);
     if (next === -1) {
-      text += html.slice(at);
+      pending.text += html.slice(at);
       break;
     }
-    text += html.slice(at, next);
-    at = next;
-    if (html.startsWith("<!--", at)) {
-      const close = html.indexOf("-->", at + 4);
-      at = close === -1 ? html.length : close + 3;
-      continue;
-    }
-    const isClosing = html[at + 1] === "/";
-    const nameAt = at + (isClosing ? 2 : 1);
-    if (!NAME_START.test(html[nameAt] ?? "")) {
-      text += "<";
-      at++;
-      continue;
-    }
-    const end = tagEnd(html, nameAt);
-    if (end === -1) {
-      text += html.slice(at);
-      break;
-    }
-    let nameEnd = nameAt;
-    while (nameEnd < end && !NAME_END.test(html[nameEnd] ?? "")) {
-      nameEnd++;
-    }
-    const tag = html.slice(nameAt, nameEnd).toLowerCase();
-    if (!TAG_NAME.test(tag)) {
-      text += html.slice(at, end + 1);
-      at = end + 1;
-      continue;
-    }
-    yield* flush();
-    if (isClosing) {
-      yield { kind: "close", tag };
-      at = end + 1;
-      continue;
-    }
-    const inside = html.slice(nameEnd, end);
-    const isSelfClosing = inside.trimEnd().endsWith("/");
-    yield {
-      kind: "open",
-      tag,
-      attributes: isSelfClosing ? inside.trimEnd().slice(0, -1) : inside,
-      isSelfClosing,
-    };
-    at = end + 1;
-    if (RAW_TEXT.has(tag) && !isSelfClosing) {
-      const closing = new RegExp(`</${tag}`, "giu");
-      closing.lastIndex = at;
-      const close = closing.exec(html)?.index ?? -1;
-      const stop = close === -1 ? html.length : close;
-      if (stop > at) {
-        yield { kind: "text", text: html.slice(at, stop) };
-      }
-      at = stop;
-    }
+    pending.text += html.slice(at, next);
+    at = yield* markup(html, next, pending);
   }
-  yield* flush();
+  yield* flush(pending);
 }
 
 const ATTRIBUTE =
@@ -209,24 +241,23 @@ const ENTITIES: Record<string, string> = {
   lt: "<",
   gt: ">",
   quot: '"',
-  "#39": "'",
   nbsp: " ",
 };
 
 function decode(text: string) {
   return text.replaceAll(
-    /&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|#39|nbsp));/giu,
+    /&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|nbsp));/giu,
     (entity, decimal?: string, hex?: string, name?: string) => {
       const point =
         decimal == null
           ? hex == null
             ? null
             : Number.parseInt(hex, 16)
-          : Number.parseInt(decimal, 10);
+          : Number(decimal);
       if (point == null) {
         return ENTITIES[name ?? ""] ?? entity;
       }
-      return point > 0 && point <= 0x10ffff
+      return point > 0 && point <= 1_114_111
         ? String.fromCodePoint(point)
         : entity;
     },

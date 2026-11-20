@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import type { Extracted } from "./extract.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Speculation } from "./server.js";
 import type { StaticFacts, StaticSite } from "./statics.js";
@@ -45,6 +46,8 @@ const ROUTE_COMPONENT = /[/\\]\+(?:page|layout|error)(?:@[^/\\]*)?\.svelte$/u;
 
 type Context<K extends "buildStart" | "load" | "transform" | "writeBundle"> =
   ThisParameterType<HookHandler<NonNullable<Plugin[K]>>>;
+
+type Target = "client" | "server";
 
 function isRunnable(environment: Environment): environment is DevEnvironment {
   return "transformRequest" in environment;
@@ -83,15 +86,10 @@ function missing(id: string) {
   return `${JSON.stringify(before)} + ${id} + ${JSON.stringify(after)}`;
 }
 
-type Kit = {
-  base: string;
-  src: string;
-  routes: string;
-  universal: string;
-};
+type Kit = { base: string; src: string; routes: string; universal: string };
 
 function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value != null && key in value
+  return typeof value === "object" && value != null && Reflect.has(value, key)
     ? (value as Record<string, unknown>)[key]
     : undefined;
 }
@@ -110,7 +108,10 @@ function kitOf(plugins: ReadonlyArray<Plugin>, root: string): Kit {
   return {
     base: text(field(field(options, "paths"), "base"), ""),
     src,
-    routes: path.resolve(root, text(field(files, "routes"), path.join(src, "routes"))),
+    routes: path.resolve(
+      root,
+      text(field(files, "routes"), path.join(src, "routes")),
+    ),
     universal: path.resolve(
       root,
       text(field(field(files, "hooks"), "universal"), path.join(src, "hooks")),
@@ -134,7 +135,7 @@ function rewrite(
   code: string,
   file: string,
   pattern: RegExp,
-  replacement: string,
+  replacement: (match: string, group: string) => string,
   what: string,
 ) {
   const count = code.match(new RegExp(pattern.source, "gu"))?.length ?? 0;
@@ -146,7 +147,28 @@ function rewrite(
       ),
     );
   }
-  return code.replace(pattern, replacement);
+  return code.replace(pattern, (match: string, group: string) =>
+    replacement(match, group),
+  );
+}
+
+async function resolveImport(
+  context: Context<"transform">,
+  source: string,
+  importer: string,
+) {
+  const resolved = await context.resolve(source, importer);
+  return resolved == null || resolved.external === true
+    ? null
+    : (resolved.id.split("?", 1)[0] ?? null);
+}
+
+function entries(ids: Iterable<string>, prefix: string) {
+  return Array.from(
+    ids,
+    (id) =>
+      `${JSON.stringify(id)}: () => import(${JSON.stringify(`${prefix}${id}`)})`,
+  ).join(", ");
 }
 
 /**
@@ -293,7 +315,10 @@ export function islands({
     for (const [local, source] of imports) {
       const resolved = await resolve(source, id);
       if (resolved != null && (await isStatic(resolved, resolve, visited))) {
-        const relative = path.relative(root, resolved).split(path.sep).join("/");
+        const relative = path
+          .relative(root, resolved)
+          .split(path.sep)
+          .join("/");
         found.set(local, { source, key: digest(relative, 10) });
       }
     }
@@ -350,7 +375,11 @@ export function islands({
 
   function freshSources() {
     const found: Array<string> = [];
-    for (const file of readdirSync(kit.src, { recursive: true, withFileTypes: true })) {
+    const dirents = readdirSync(kit.src, {
+      recursive: true,
+      withFileTypes: true,
+    });
+    for (const file of dirents) {
       const full = path.join(file.parentPath, file.name);
       if (
         file.isFile() &&
@@ -367,12 +396,18 @@ export function islands({
   function serverSource() {
     const app = entry(path.join(kit.src, "islands.server"));
     const fresh = [...freshIslands]
-      .map(([id, file]) => `${JSON.stringify(id)}: () => import(${JSON.stringify(file)})`)
+      .map(
+        ([id, file]) =>
+          `${JSON.stringify(id)}: () => import(${JSON.stringify(file)})`,
+      )
       .join(", ");
     return [
       ...(fresh === ""
         ? []
-        : [`import { registerFresh } from "svelte-islands/server";`, `registerFresh({ ${fresh} });`]),
+        : [
+            `import { registerFresh } from "svelte-islands/server";`,
+            `registerFresh({ ${fresh} });`,
+          ]),
       `import { sequence } from "@sveltejs/kit/hooks";`,
       `import { islandsHandle } from "svelte-islands/server";`,
       `import { islandsTransport } from "svelte-islands";`,
@@ -396,8 +431,8 @@ export function islands({
     const universal = entry(kit.universal);
     const lines = [`import { start } from "svelte-islands/shell";`];
     if (hooks) {
-      lines.push(`import { transport } from ${JSON.stringify(CLIENT)};`);
       lines.push(
+        `import { transport } from ${JSON.stringify(CLIENT)};`,
         universal == null
           ? "transport({});"
           : `import * as hooks from ${JSON.stringify(universal)};\ntransport(hooks.transport);`,
@@ -411,12 +446,6 @@ export function islands({
       );
       return lines.join("\n");
     }
-    const entries = (ids: Iterable<string>, prefix: string) =>
-      Array.from(
-        ids,
-        (id) =>
-          `${JSON.stringify(id)}: () => import(${JSON.stringify(`${prefix}${id}`)})`,
-      ).join(", ");
     lines.push(
       `const registry = { ${entries(pages.keys(), ALIAS)} };`,
       `const scripts = { ${entries(scriptPages.keys(), SCRIPT)} };`,
@@ -425,23 +454,121 @@ export function islands({
     return lines.join("\n");
   }
 
+  async function serverModule(context: Context<"load">) {
+    if (!isServe) {
+      for (const file of freshSources()) {
+        await context.load({ id: file });
+      }
+    }
+    return serverSource();
+  }
+
+  async function islandModule(context: Context<"load">, island: string) {
+    if (!bodies.has(island)) {
+      await compilePage(pages.get(island), context.environment, async (page) =>
+        context.load({ id: page }),
+      );
+    }
+    const file = bodies.get(island);
+    return file == null
+      ? `throw new Error(${missing(JSON.stringify(island))});`
+      : `export { body, url } from ${JSON.stringify(file)};`;
+  }
+
+  async function scriptModule(context: Context<"load">, script: string) {
+    const page = scriptPages.get(script);
+    if (!scripts.has(script)) {
+      await compilePage(page, context.environment, async (file) =>
+        context.load({ id: file }),
+      );
+    }
+    const file = scripts.get(script);
+    return file == null
+      ? `throw new Error(${missing(JSON.stringify(script))});`
+      : `export { default } from ${JSON.stringify(file)};`;
+  }
+
+  function explainSkipped(
+    logger: Environment["logger"],
+    name: string,
+    reason: string,
+  ) {
+    skipped.add(name);
+    logger.info(
+      `svelte-islands: ${name}: islands get a copy of the page's values instead of running its script, because ${reason}`,
+      { timestamp: true },
+    );
+  }
+
+  function keepScript(
+    target: Target,
+    id: string,
+    script: NonNullable<Extracted["script"]>,
+  ) {
+    if (target === "server") {
+      scriptPages.set(script.id, id);
+    } else {
+      modules.set(script.file, script.source);
+      scripts.set(script.id, script.file);
+    }
+  }
+
+  function reportClient(
+    context: Context<"transform">,
+    warnings: Extracted["warnings"],
+    inferred: Extracted["inferred"],
+  ) {
+    for (const warning of warnings) {
+      context.warn(warning);
+    }
+    for (const where of inferred) {
+      if (!isServe || explained.has(where)) {
+        continue;
+      }
+      explained.add(where);
+      context.environment.logger.info(
+        `svelte-islands: ${where}: the island never hydrates, because nothing in it can change`,
+        { timestamp: true },
+      );
+    }
+  }
+
+  function keepModules(
+    target: Target,
+    id: string,
+    madeModules: Extracted["modules"],
+  ) {
+    for (const made of madeModules) {
+      if (target === "server") {
+        pages.set(made.id, id);
+        if (made.file !== "") {
+          modules.set(made.file, made.source);
+          freshIslands.set(made.id, made.file);
+        }
+      } else {
+        modules.set(made.file, made.source);
+        bodies.set(made.id, made.file);
+      }
+    }
+  }
+
+  const refresh = () => {
+    Object.assign(globalThis, { __svelteIslandsCsr: csrRoutes(kit.routes) });
+  };
+
   return [
     {
       name: "svelte-islands",
       enforce: "pre",
       sharedDuringBuild: true,
       configureServer(server) {
-        const refresh = () => {
-          Object.assign(globalThis, {
-            __svelteIslandsCsr: csrRoutes(kit.routes),
-          });
-        };
         refresh();
         server.watcher.on("all", (_event, file) => {
-          if (ROUTE_FILE.test(file)) {
-            routeCsr = null;
-            refresh();
+          if (!ROUTE_FILE.test(file)) {
+            return;
           }
+          routeCsr = null;
+          refresh();
         });
       },
       configResolved(config) {
@@ -522,40 +649,16 @@ export function islands({
           return bootSource();
         }
         if (bare === SERVER_ID) {
-          if (!isServe) {
-            for (const file of freshSources()) {
-              await this.load({ id: file });
-            }
-          }
-          return serverSource();
+          return serverModule(this);
         }
         if (bare === CLIENT_ID) {
           return clientSource();
         }
         if (bare.startsWith(ALIAS_ID)) {
-          const island = bare.slice(ALIAS_ID.length);
-          if (!bodies.has(island)) {
-            await compilePage(pages.get(island), this.environment, async (page) =>
-              this.load({ id: page }),
-            );
-          }
-          const file = bodies.get(island);
-          return file == null
-            ? `throw new Error(${missing(JSON.stringify(island))});`
-            : `export { body, url } from ${JSON.stringify(file)};`;
+          return islandModule(this, bare.slice(ALIAS_ID.length));
         }
         if (bare.startsWith(SCRIPT_ID)) {
-          const script = bare.slice(SCRIPT_ID.length);
-          const page = scriptPages.get(script);
-          if (!scripts.has(script)) {
-            await compilePage(page, this.environment, async (file) =>
-              this.load({ id: file }),
-            );
-          }
-          const file = scripts.get(script);
-          return file == null
-            ? `throw new Error(${missing(JSON.stringify(script))});`
-            : `export { default } from ${JSON.stringify(file)};`;
+          return scriptModule(this, bare.slice(SCRIPT_ID.length));
         }
         const file = own(id);
         const source = file == null ? null : modules.get(file);
@@ -582,12 +685,7 @@ export function islands({
           const statics = await staticSites(
             code,
             id,
-            async (source, importer) => {
-              const resolved = await this.resolve(source, importer);
-              return resolved == null || resolved.external === true
-                ? null
-                : (resolved.id.split("?", 1)[0] ?? null);
-            },
+            async (source, importer) => resolveImport(this, source, importer),
             (file) => {
               this.addWatchFile(file);
             },
@@ -611,48 +709,19 @@ export function islands({
             extracted.scriptSkipped != null &&
             !skipped.has(name)
           ) {
-            skipped.add(name);
-            this.environment.logger.info(
-              `svelte-islands: ${name}: islands get a copy of the page's values instead of running its script, because ${extracted.scriptSkipped}`,
-              { timestamp: true },
+            explainSkipped(
+              this.environment.logger,
+              name,
+              extracted.scriptSkipped,
             );
           }
           if (extracted.script != null) {
-            if (target === "server") {
-              scriptPages.set(extracted.script.id, id);
-            } else {
-              modules.set(extracted.script.file, extracted.script.source);
-              scripts.set(extracted.script.id, extracted.script.file);
-            }
+            keepScript(target, id, extracted.script);
           }
           if (target === "client") {
-            for (const warning of extracted.warnings) {
-              this.warn(warning);
-            }
-            for (const where of extracted.inferred) {
-              if (!isServe || explained.has(where)) {
-                continue;
-              }
-
-              explained.add(where);
-              this.environment.logger.info(
-                `svelte-islands: ${where}: the island never hydrates, because nothing in it can change`,
-                { timestamp: true },
-              );
-            }
+            reportClient(this, extracted.warnings, extracted.inferred);
           }
-          for (const made of extracted.modules) {
-            if (target === "server") {
-              pages.set(made.id, id);
-              if (made.file !== "") {
-                modules.set(made.file, made.source);
-                freshIslands.set(made.id, made.file);
-              }
-            } else {
-              modules.set(made.file, made.source);
-              bodies.set(made.id, made.file);
-            }
-          }
+          keepModules(target, id, extracted.modules);
           return { code: extracted.code, map: extracted.map };
         },
       },
@@ -729,14 +798,14 @@ export function islands({
               code,
               id,
               /return \{\s*handle,/u,
-              "return {\n\t\thandle: __islands.handle(handle),",
+              () => "return {\n\t\thandle: __islands.handle(handle),",
               "the handle in get_hooks()",
             );
             wired = rewrite(
               wired,
               id,
               /\btransport\s*\};/u,
-              "transport: __islands.transport(transport)\n\t};",
+              () => "transport: __islands.transport(transport)\n\t};",
               "the transport in get_hooks()",
             );
             return `import * as __islands from ${JSON.stringify(SERVER)};\n${wired}`;
@@ -745,7 +814,7 @@ export function islands({
             code,
             id,
             /transport: ((?:universal_hooks\.transport \|\| )?\{\})/u,
-            "transport: __islands.transport($1)",
+            (_match, group) => `transport: __islands.transport(${group})`,
             "the transport in the hooks",
           );
           return `import * as __islands from ${JSON.stringify(CLIENT)};\n${wired}`;

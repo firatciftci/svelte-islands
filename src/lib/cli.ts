@@ -3,8 +3,8 @@ import process from "node:process";
 import { run as check } from "./budget.js";
 import { run as init } from "./init.js";
 import { run as inspect } from "./inspect.js";
-import { run as migrate } from "./migrate.js";
 import { serve } from "./mcp.js";
+import { run as migrate } from "./migrate.js";
 
 const USAGE = `Usage: svelte-islands <command>
 

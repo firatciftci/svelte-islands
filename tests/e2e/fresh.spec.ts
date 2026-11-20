@@ -165,9 +165,10 @@ test.describe("fresh islands with a reader", () => {
     const token = /data-island-fresh="([^"]+)"/u.exec(html)?.[1] ?? "";
     expect(token).not.toBe("");
     await visit(page, "Grace");
-    const other = await page.request.post("http://127.0.0.1:5302/_parts/fresh", {
-      data: { u: "/fresh/reader/prerendered", t: [token] },
-    });
+    const other = await page.request.post(
+      "http://127.0.0.1:5302/_parts/fresh",
+      { data: { u: "/fresh/reader/prerendered", t: [token] } },
+    );
     expect(other.status()).toBe(200);
     expect(await other.text()).toContain("Grace");
   });

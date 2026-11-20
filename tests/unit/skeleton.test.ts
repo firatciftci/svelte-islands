@@ -107,7 +107,9 @@ describe("skeletonize", () => {
       `<section class="outer"><script>const html = "</section><p class='fake'>";</script><style>a::after { content: "</section>"; }</style><p class="real">text</p></section>`,
     );
     expect(tricky).not.toContain("fake");
-    expect(tricky).toMatch(/<section class="outer"[^>]*>.*class="real".*<\/section>$/su);
+    expect(tricky).toMatch(
+      /<section class="outer"[^>]*>.*class="real".*<\/section>$/su,
+    );
   });
 
   it("reads a > inside a quoted attribute", () => {

@@ -1,7 +1,8 @@
 import type { Component } from "svelte";
+import { mount } from "svelte";
+import { SvelteMap, SvelteURL } from "svelte/reactivity";
 import type { PageState, Part, Shell, Strategy } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
-import { mount } from "svelte";
 import { deserialize } from "./part.js";
 import { freshOf, holdSwaps, partsOf } from "./runtime.js";
 import { awaken, codeOf, freshen, markupFor, render, reveal } from "./wake.js";
@@ -36,27 +37,31 @@ type Live = {
 const EXPOSE = Symbol.for("svelte-islands:expose");
 
 /** The page as `$app/state` describes it, for a page script running on a page with `csr = false`. */
-export const page = $state({
-  data: {} as Record<string, unknown>,
-  form: null as unknown,
-  params: {} as Record<string, string>,
-  url: new URL("http://localhost/"),
+export const page = $state<{
+  data: Record<string, unknown>;
+  form: unknown;
+  params: Record<string, string>;
+  url: URL;
+  status: number;
+  route: { id: string | null };
+  error: unknown;
+  state: Record<string, unknown>;
+}>({
+  data: {},
+  form: null,
+  params: {},
+  url: new SvelteURL("http://localhost/"),
   status: 200,
-  route: { id: null as string | null },
-  error: null as unknown,
-  state: {} as Record<string, unknown>,
+  route: { id: null },
+  error: null,
+  state: {},
 });
 
 /** No navigation happens on a page with `csr = false`, so this stays empty. */
-export const navigating = {
-  current: null,
-};
+export const navigating = { current: null };
 
 /** A page with `csr = false` doesn't poll for new versions. */
-export const updated = {
-  current: false,
-  check: async () => false,
-};
+export const updated = { current: false, check: async () => false };
 
 const GONE = "svelte-islands:gone:";
 
@@ -92,10 +97,10 @@ function scopeOf(
   }
   const own = $state(sent.own);
   const values = sent.at == null ? null : (shared[sent.at] ?? null);
-  const liveValues = live?.values ?? {};
   if (values == null && sent.live.length === 0) {
     return own;
   }
+  const liveValues = live?.values ?? {};
   const scope = {};
   for (const name of sent.live) {
     Object.defineProperty(scope, name, {
@@ -105,7 +110,8 @@ function scopeOf(
       },
     });
   }
-  for (const name of values == null ? [] : sent.names) {
+  const names = values == null ? [] : sent.names;
+  for (const name of names) {
     Object.defineProperty(scope, name, {
       get: () => values?.[name],
       set: (value: unknown) => {
@@ -194,11 +200,14 @@ async function run(
   });
   let live: Live | null = null;
   const context = contextOf(script.context);
-  context.set(EXPOSE, (values: Record<string, unknown>, contexts: Map<unknown, unknown>) => {
-    const own = new Map(contexts);
-    own.delete(EXPOSE);
-    live = { values, contexts: own };
-  });
+  context.set(
+    EXPOSE,
+    (values: Record<string, unknown>, contexts: Map<unknown, unknown>) => {
+      const own = new SvelteMap(contexts);
+      own.delete(EXPOSE);
+      live = { values, contexts: own };
+    },
+  );
   mount(Page, {
     target: document.createElement("div"),
     props: { data, form, params },

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+// eslint-disable-next-line no-restricted-imports
 import { withPlugin } from "../../packages/sv/src/index.ts";
 
 describe("the sv add-on", () => {

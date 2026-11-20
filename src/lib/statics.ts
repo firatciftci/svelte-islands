@@ -1,7 +1,7 @@
 import type { AST } from "svelte/compiler";
-import type { Node } from "./extract.js";
 import MagicString from "magic-string";
 import { parse } from "svelte/compiler";
+import type { Node } from "./extract.js";
 import {
   asNode,
   children,
@@ -17,8 +17,6 @@ import {
 export type StaticFacts = { components: Map<string, string> };
 
 export type StaticSite = { source: string; key: string };
-
-const COMPONENT = /\.svelte$/u;
 
 const TYPE_ONLY = new Set([
   "TSTypeAliasDeclaration",
@@ -62,7 +60,7 @@ function isPropsCall(node: Node | null | undefined) {
   );
 }
 
-function staticImport(
+function isStaticImport(
   declaration: Node,
   components: Map<string, string>,
 ): boolean {
@@ -79,7 +77,7 @@ function staticImport(
   if (specifiers.length === 0) {
     return true;
   }
-  if (COMPONENT.test(source)) {
+  if (source.endsWith(".svelte")) {
     for (const specifier of specifiers) {
       if (specifier.type !== "ImportDefaultSpecifier") {
         return false;
@@ -91,7 +89,7 @@ function staticImport(
   return !LIVE_SOURCE.test(source);
 }
 
-function staticStatement(
+function isStaticStatement(
   statement: Node,
   isModule: boolean,
   components: Map<string, string>,
@@ -101,7 +99,7 @@ function staticStatement(
   }
   switch (statement.type) {
     case "ImportDeclaration": {
-      return staticImport(statement, components);
+      return isStaticImport(statement, components);
     }
     case "ExportNamedDeclaration": {
       return (
@@ -159,7 +157,7 @@ function isBlank(fragment: AST.Fragment) {
   );
 }
 
-function staticMarkup(
+function isStaticMarkup(
   node: Node,
   components: ReadonlyMap<string, string>,
   snippets: ReadonlySet<string>,
@@ -203,7 +201,7 @@ function staticMarkup(
     rendered.add(node.name);
   }
   return children(node).every((child) =>
-    staticMarkup(child, components, snippets, rendered),
+    isStaticMarkup(child, components, snippets, rendered),
   );
 }
 
@@ -226,8 +224,9 @@ export function staticFacts(
     [root.module, true],
     [root.instance, false],
   ] as const) {
-    for (const statement of nodesOf(script?.content.body ?? [])) {
-      if (!staticStatement(statement, isModule, components)) {
+    const statements = nodesOf(script?.content.body ?? []);
+    for (const statement of statements) {
+      if (!isStaticStatement(statement, isModule, components)) {
         return null;
       }
     }
@@ -235,7 +234,7 @@ export function staticFacts(
   const fragment = asNode(root.fragment);
   const rendered = new Set<string>();
   if (
-    !staticMarkup(
+    !isStaticMarkup(
       fragment,
       components,
       snippetNames(fragment, new Set()),
@@ -251,6 +250,37 @@ export function staticFacts(
   return { components: used };
 }
 
+function importDeclarations(root: AST.Root | null) {
+  const found: Array<Node> = [];
+  for (const script of [root?.module, root?.instance]) {
+    const statements = nodesOf(script?.content.body ?? []);
+    for (const statement of statements) {
+      if (statement.type === "ImportDeclaration") {
+        found.push(statement);
+      }
+    }
+  }
+  return found;
+}
+
+function collectComponentImport(statement: Node, found: Map<string, string>) {
+  if (statement.importKind === "type") {
+    return;
+  }
+  const source = (statement.source as Node).value as string;
+  if (!source.endsWith(".svelte")) {
+    return;
+  }
+  for (const specifier of statement.specifiers as Array<Node>) {
+    if (
+      specifier.type === "ImportDefaultSpecifier" &&
+      specifier.importKind !== "type"
+    ) {
+      found.set((specifier.local as Node).name as string, source);
+    }
+  }
+}
+
 /**
  * Lists the components a file imports by default from `.svelte` files, so the
  * plugin can decide which of them are static before it rewrites the file.
@@ -260,47 +290,23 @@ export function componentImports(code: string, filename: string) {
   if (!/\.svelte["']/u.test(code)) {
     return found;
   }
-  const root = parsed(code, filename);
-  for (const script of [root?.module, root?.instance]) {
-    for (const statement of nodesOf(script?.content.body ?? [])) {
-      if (
-        statement.type !== "ImportDeclaration" ||
-        statement.importKind === "type"
-      ) {
-        continue;
-      }
-      const source = (statement.source as Node).value as string;
-      if (!COMPONENT.test(source)) {
-        continue;
-      }
-      for (const specifier of statement.specifiers as Array<Node>) {
-        if (
-          specifier.type === "ImportDefaultSpecifier" &&
-          specifier.importKind !== "type"
-        ) {
-          found.set((specifier.local as Node).name as string, source);
-        }
-      }
-    }
+  const statements = importDeclarations(parsed(code, filename));
+  for (const statement of statements) {
+    collectComponentImport(statement, found);
   }
   return found;
 }
 
 function islandNames(root: AST.Root) {
   const found = new Set<string>();
-  for (const script of [root.module, root.instance]) {
-    for (const statement of nodesOf(script?.content.body ?? [])) {
-      if (
-        statement.type !== "ImportDeclaration" ||
-        (statement.source as Node).value !== "svelte-islands"
-      ) {
-        continue;
-      }
-      for (const specifier of statement.specifiers as Array<Node>) {
-        const imported = specifier.imported as Node | undefined;
-        if (imported?.name === "Island" || imported?.value === "Island") {
-          found.add((specifier.local as Node).name as string);
-        }
+  for (const statement of importDeclarations(root)) {
+    if ((statement.source as Node).value !== "svelte-islands") {
+      continue;
+    }
+    for (const specifier of statement.specifiers as Array<Node>) {
+      const imported = specifier.imported as Node | undefined;
+      if (imported?.name === "Island" || imported?.value === "Island") {
+        found.add((specifier.local as Node).name as string);
       }
     }
   }
@@ -338,7 +344,9 @@ function propsOf(node: AST.Component, code: string) {
     if (attribute.type === "SpreadAttribute") {
       entries.push(`...${sourceOf(attribute.expression, code)}`);
     } else if (attribute.type === "Attribute") {
-      entries.push(`${JSON.stringify(attribute.name)}: ${propText(attribute, code)}`);
+      entries.push(
+        `${JSON.stringify(attribute.name)}: ${propText(attribute, code)}`,
+      );
     } else {
       return null;
     }
@@ -376,26 +384,21 @@ function references(root: AST.Root, name: string, skipped: ReadonlySet<Node>) {
 }
 
 function removeImport(root: AST.Root, name: string, page: MagicString) {
-  for (const script of [root.module, root.instance]) {
-    for (const statement of nodesOf(script?.content.body ?? [])) {
-      if (statement.type !== "ImportDeclaration") {
-        continue;
-      }
-      const specifiers = statement.specifiers as Array<Node>;
-      const own = specifiers.find(
-        (specifier) => (specifier.local as Node).name === name,
-      );
-      if (own == null) {
-        continue;
-      }
-      if (specifiers.length === 1) {
-        page.remove(statement.start, statement.end);
-      } else {
-        const next = specifiers[specifiers.indexOf(own) + 1];
-        page.remove(own.start, next == null ? own.end : next.start);
-      }
-      return;
+  for (const statement of importDeclarations(root)) {
+    const specifiers = statement.specifiers as Array<Node>;
+    const own = specifiers.find(
+      (specifier) => (specifier.local as Node).name === name,
+    );
+    if (own == null) {
+      continue;
     }
+    if (specifiers.length === 1) {
+      page.remove(statement.start, statement.end);
+    } else {
+      const next = specifiers[specifiers.indexOf(own) + 1];
+      page.remove(own.start, next == null ? own.end : next.start);
+    }
+    return;
   }
 }
 
@@ -454,7 +457,9 @@ export function adoptStatics(
   if (adopted.size === 0) {
     return null;
   }
-  const lines = [`import ${hostName}, { preload as ${preloadName} } from ${JSON.stringify(host)};`];
+  const lines = [
+    `import ${hostName}, { preload as ${preloadName} } from ${JSON.stringify(host)};`,
+  ];
   if (target === "client") {
     for (const [name, site] of used) {
       lines.push(
@@ -471,5 +476,8 @@ export function adoptStatics(
   } else {
     page.appendLeft(asNode(root.module.content).end, added);
   }
-  return { code: page.toString(), map: page.generateMap({ hires: true, source: filename }) };
+  return {
+    code: page.toString(),
+    map: page.generateMap({ hires: true, source: filename }),
+  };
 }

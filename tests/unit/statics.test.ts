@@ -60,7 +60,10 @@ describe("which components are static", () => {
     ["a class", "class Thing {}"],
     ["an id", "const id = $props.id();"],
     ["legacy props", "export let title;"],
-    ["a named import from a component", 'import { thing } from "./Other.svelte";'],
+    [
+      "a named import from a component",
+      'import { thing } from "./Other.svelte";',
+    ],
   ])("rejects a script with %s", (_, script) => {
     expect(facts(`<script lang="ts">${script}</script>\n<p>hi</p>`)).toBeNull();
   });
@@ -78,7 +81,7 @@ describe("which components are static", () => {
     ["<svelte:head>", "<svelte:head><title>x</title></svelte:head>"],
     ["<svelte:window>", "<svelte:window />"],
     ["a component it doesn't import", "<Other />"],
-    ["a component with a directive", '<Badge on:click={go} />'],
+    ["a component with a directive", "<Badge on:click={go} />"],
     ["a spread onto an element", "<button {...props}>go</button>"],
   ])("rejects markup with %s", (_, markup) => {
     expect(
@@ -110,10 +113,18 @@ describe("the imports a file renders", () => {
 });
 
 const PAGE = "/app/src/routes/+page.svelte";
-const SITES = new Map([["Card", { source: "$lib/Card.svelte", key: "card012345" }]]);
+const SITES = new Map([
+  ["Card", { source: "$lib/Card.svelte", key: "card012345" }],
+]);
 
 function adopted(code: string, target: "client" | "server") {
-  const made = adoptStatics(code, PAGE, target, SITES, "virtual:svelte-islands/static");
+  const made = adoptStatics(
+    code,
+    PAGE,
+    target,
+    SITES,
+    "virtual:svelte-islands/static",
+  );
   if (made != null) {
     compile(made.code, { filename: PAGE, generate: target });
   }
@@ -209,7 +220,15 @@ describe("island inference with static components", () => {
 </Island>`;
     const name = "src/routes/+page.svelte";
     const plain = extract(code, PAGE, name, "client");
-    const inferred = extract(code, PAGE, name, "client", false, false, new Set(["Card"]));
+    const inferred = extract(
+      code,
+      PAGE,
+      name,
+      "client",
+      false,
+      false,
+      new Set(["Card"]),
+    );
     expect(plain?.inferred).toStrictEqual([]);
     expect(inferred?.inferred).toStrictEqual([`${name}:7`]);
   });

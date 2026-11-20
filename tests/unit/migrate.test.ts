@@ -114,9 +114,18 @@ export const handle = sequence(islands(), one, two);
   });
 
   it.each([
-    ["an option it doesn't know", "export const handle = islands({ extra: 1 });"],
-    ["a setting that isn't constant", "export const handle = islands({ memory: size });"],
-    ["options that aren't an object", "export const handle = islands(options);"],
+    [
+      "an option it doesn't know",
+      "export const handle = islands({ extra: 1 });",
+    ],
+    [
+      "a setting that isn't constant",
+      "export const handle = islands({ memory: size });",
+    ],
+    [
+      "options that aren't an object",
+      "export const handle = islands(options);",
+    ],
     ["two calls", "export const handle = islands(); const other = islands();"],
     ["a wrapper", "export const handle = wrap(islands());"],
   ])("leaves the file alone with %s", (_, line) => {
@@ -231,9 +240,9 @@ describe("source files", () => {
     expect(
       sourceFile('const SAMPLE = `import "svelte-islands/styles.css";`;\n'),
     ).toBeNull();
-    expect(
-      sourceFile('import type { Want } from "svelte-islands";\n'),
-    ).toBe('import type { Want } from "svelte-islands/advanced";\n');
+    expect(sourceFile('import type { Want } from "svelte-islands";\n')).toBe(
+      'import type { Want } from "svelte-islands/advanced";\n',
+    );
   });
 });
 
@@ -249,7 +258,8 @@ describe("the migrate command", () => {
   async function app(files: Record<string, string>) {
     const root = await mkdtemp(join(tmpdir(), "islands-migrate-"));
     made.push(root);
-    for (const [name, text] of Object.entries({ "package.json": "{}", ...files })) {
+    const entries = Object.entries({ "package.json": "{}", ...files });
+    for (const [name, text] of entries) {
       await mkdir(dirname(join(root, name)), { recursive: true });
       await writeFile(join(root, name), text);
     }
@@ -260,7 +270,14 @@ describe("the migrate command", () => {
     const lines: Array<string> = [];
     return {
       lines,
-      io: { out: (line: string) => lines.push(line), err: (line: string) => lines.push(line) },
+      io: {
+        out: (line: string) => {
+          lines.push(line);
+        },
+        err: (line: string) => {
+          lines.push(line);
+        },
+      },
     };
   }
 
@@ -299,7 +316,11 @@ export const handle = islands({ store: r2Store(() => env.PARTS), memory: 16 * 10
     const root = await app(ONE);
     const first = output();
     expect(await run([root], first.io)).toBe(0);
-    expect(first.lines.toSorted()).toStrictEqual([
+    expect(
+      first.lines.toSorted((left, right) =>
+        left < right ? -1 : Number(left > right),
+      ),
+    ).toStrictEqual([
       "created: src/islands.server.ts",
       "deleted: src/hooks.server.ts",
       "deleted: src/hooks.ts",
@@ -318,10 +339,12 @@ export const store = r2Store(() => env.PARTS);
     expect(await readFile(join(root, "vite.config.ts"), "utf8")).toContain(
       "islands({ memory: 16 * 1024 * 1024 })",
     );
-    expect(await readFile(join(root, "src/routes/+layout.svelte"), "utf8")).not.toContain("styles.css");
-    expect(await readFile(join(root, "src/routes/+page.svelte"), "utf8")).toContain(
-      'import { peek } from "svelte-islands/advanced";',
-    );
+    expect(
+      await readFile(join(root, "src/routes/+layout.svelte"), "utf8"),
+    ).not.toContain("styles.css");
+    expect(
+      await readFile(join(root, "src/routes/+page.svelte"), "utf8"),
+    ).toContain('import { peek } from "svelte-islands/advanced";');
     const second = output();
     expect(await run([root], second.io)).toBe(0);
     expect(second.lines).toStrictEqual([
@@ -356,7 +379,7 @@ export const handle = custom(islands());
   it("keeps the hooks when src/islands.server already exists", async () => {
     const root = await app({
       ...ONE,
-      "src/islands.server.ts": "export const key = \"secret\";\n",
+      "src/islands.server.ts": 'export const key = "secret";\n',
     });
     const lines = output();
     expect(await run([root], lines.io)).toBe(0);

@@ -1,9 +1,9 @@
 import typescriptParser from "@typescript-eslint/parser";
 import { Linter, RuleTester } from "eslint";
-import svelteParser from "svelte-eslint-parser";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import svelteParser from "svelte-eslint-parser";
 import { afterEach, describe, expect, it } from "vitest";
 import islands from "#lib/eslint.js";
 

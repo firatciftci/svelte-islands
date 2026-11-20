@@ -16,10 +16,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [
     sveltekit(),
-    islands({
-      memory: 128 * 1024 * 1024,
-      rebuild: { concurrency: 8 },
-    }),
+    islands({ memory: 128 * 1024 * 1024, rebuild: { concurrency: 8 } }),
   ],
 });
 ```

@@ -2,7 +2,13 @@ import fc from "fast-check";
 import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { isPackable, pack } from "#lib/pack.js";
-import { deserialize, islandsTransport, Part, serialize, usePacker } from "#lib/part.js";
+import {
+  deserialize,
+  islandsTransport,
+  Part,
+  serialize,
+  usePacker,
+} from "#lib/part.js";
 import { outline, skeletonize } from "#lib/skeleton.js";
 
 const RUNS = Number(process.env.FUZZ_RUNS ?? 300);

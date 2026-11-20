@@ -12,15 +12,15 @@ If you build with SvelteKit, the third bet is usually the right one, for three r
 
 ## At a glance
 
-|                              | svelte-islands                             | ogygia                                     | Mochi                     |
-| ---------------------------- | ------------------------------------------ | ------------------------------------------ | ------------------------- |
-| What it is                   | a library for SvelteKit                    | a library and Vite plugin for SvelteKit    | its own framework, on Bun |
-| The rest of the page         | hydrates as usual                          | stays HTML, on routes with `csr = false`   | stays HTML                |
-| Navigation                   | SvelteKit's                                | ogygia's router                            | full page loads           |
-| What crosses into an island  | snippets, context, and live page state     | serialized props                           | serialized props          |
-| Where an island's data lives | its own cacheable URL                      | the island's props                         | the island's props        |
-| Getting started              | one line in vite.config.ts                 | a Vite plugin, a handle, and `csr = false` | a new app                 |
-| Runs on                      | any SvelteKit adapter                      | SvelteKit                                  | Bun only                  |
+|                              | svelte-islands                         | ogygia                                     | Mochi                     |
+| ---------------------------- | -------------------------------------- | ------------------------------------------ | ------------------------- |
+| What it is                   | a library for SvelteKit                | a library and Vite plugin for SvelteKit    | its own framework, on Bun |
+| The rest of the page         | hydrates as usual                      | stays HTML, on routes with `csr = false`   | stays HTML                |
+| Navigation                   | SvelteKit's                            | ogygia's router                            | full page loads           |
+| What crosses into an island  | snippets, context, and live page state | serialized props                           | serialized props          |
+| Where an island's data lives | its own cacheable URL                  | the island's props                         | the island's props        |
+| Getting started              | one line in vite.config.ts             | a Vite plugin, a handle, and `csr = false` | a new app                 |
+| Runs on                      | any SvelteKit adapter                  | SvelteKit                                  | Bun only                  |
 
 ## The same island in each
 

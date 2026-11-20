@@ -49,10 +49,7 @@ With a store, a deploy does not lose any parts. A rebuild only happens for a par
 
 ```ts
 /// file: vite.config.ts
-islands({
-  memory: 32 * 1024 * 1024,
-  rebuild: { concurrency: 2, queue: 64 },
-});
+islands({ memory: 32 * 1024 * 1024, rebuild: { concurrency: 2, queue: 64 } });
 ```
 
 The limits are per process, so multiply by your process count to see the worst case for your database. Eight processes at the default `concurrency` of 4 can rerun 32 pages at once. Here each process reruns two at a time, and up to 64 more wait for a turn.

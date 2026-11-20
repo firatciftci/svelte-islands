@@ -1,8 +1,11 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle } from "@sveltejs/kit/hooks";
+import type { Snippet } from "svelte";
 import { building, dev } from "$app/env";
 import { asset } from "$app/paths";
 import { getRequestEvent } from "$app/server";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Buffer } from "node:buffer";
 import {
   createHash,
   createHmac,
@@ -10,16 +13,14 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { render } from "svelte/server";
-import type { Snippet } from "svelte";
 import type { Adopted, Fetch, Fresh, Island, Scope, Shell } from "./part.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
-import Frame from "./frame.svelte";
-import { isPackable, pack, plainKey } from "./pack.js";
 import { coded } from "./errors.js";
+import Frame from "./frame.svelte";
 import { STREAM, SWAP } from "./inline.js";
+import { isPackable, pack, plainKey } from "./pack.js";
 import {
   deserialize,
   Part,
@@ -73,6 +74,7 @@ usePacker(
 export type { RebuildOptions } from "./rebuild.js";
 export type { Store } from "./stores.js";
 
+const KIT_CONTEXTS = new Set(["__request__", "__svelte__"]);
 const TOKEN = "x-svelte-islands-token";
 const FRESH = "x-svelte-islands-fresh";
 const PRIVATE = "private, no-store";
@@ -96,6 +98,7 @@ function routeMap() {
   return (
     (globalThis as { __svelteIslandsCsr?: Record<string, boolean | null> })
       .__svelteIslandsCsr ??
+    // eslint-disable-next-line unicorn/no-typeof-undefined
     (typeof __SVELTE_ISLANDS_CSR__ === "undefined"
       ? null
       : __SVELTE_ISLANDS_CSR__)
@@ -106,6 +109,10 @@ function csrOf(id: string | null) {
   return id == null ? null : (routeMap()?.[id] ?? null);
 }
 
+function routeLabel(route: { id: string | null }) {
+  return route.id ?? "";
+}
+
 function isShellPage(html: string, event: RequestEvent) {
   const isNative = NATIVE.test(html);
   const csr = csrOf(event.route.id);
@@ -113,11 +120,11 @@ function isShellPage(html: string, event: RequestEvent) {
     return !isNative;
   }
   if (dev && csr !== isNative) {
-    warnOnce(`csr:${event.route.id ?? ""}`, () => {
+    warnOnce(`csr:${routeLabel(event.route)}`, () => {
       console.warn(
         coded(
           "islands_csr_mismatch",
-          `The route ${event.route.id ?? ""} sets csr = ${String(csr)}, but its HTML says otherwise. Islands follow csr = ${String(csr)}. If you changed SvelteKit, please report this.`,
+          `The route ${routeLabel(event.route)} sets csr = ${String(csr)}, but its HTML says otherwise. Islands follow csr = ${String(csr)}. If you changed SvelteKit, please report this.`,
         ),
       );
     });
@@ -551,6 +558,13 @@ export function part<T>(
   return created;
 }
 
+const readerNames = new Map<unknown, string>();
+const readersByName = new Map<
+  string,
+  (event: RequestEvent, page: URL) => unknown
+>();
+const freshReaders = new WeakMap<Part, string>();
+
 /**
  * Makes the part for an island with `render="fresh"`, so the page itself stays
  * the same for every visitor and can be cached.
@@ -589,12 +603,6 @@ export type Reader<T> = ((event: RequestEvent, page: URL) => T | Promise<T>) & {
 
 type Body = { body: Snippet<[never, never]> };
 
-const readerNames = new Map<unknown, string>();
-const readersByName = new Map<
-  string,
-  (event: RequestEvent, page: URL) => unknown
->();
-const freshReaders = new WeakMap<Part, string>();
 const freshBodies = new Map<string, () => Promise<Body>>();
 
 /**
@@ -623,7 +631,7 @@ export function reader<T>(
 }
 
 function isReader(value: unknown): value is Reader<unknown> {
-  return typeof value === "function" && READER in value;
+  return typeof value === "function" && Reflect.has(value, READER);
 }
 
 /**
@@ -653,9 +661,7 @@ function signingKey() {
 }
 
 function signed(payload: string) {
-  return createHmac("sha256", signingKey())
-    .update(payload)
-    .digest("base64url");
+  return createHmac("sha256", signingKey()).update(payload).digest("base64url");
 }
 
 function verified(token: string) {
@@ -693,7 +699,8 @@ function freshToken(island: Island, checked: Map<unknown, boolean>) {
     return null;
   }
   const values: Record<string, unknown> = {};
-  for (const name of island.scope == null ? [] : Object.keys(island.scope)) {
+  const names = island.scope == null ? [] : Object.keys(island.scope);
+  for (const name of names) {
     const value: unknown = Reflect.get(island.scope ?? {}, name);
     if (!sendable(value, checked)) {
       return null;
@@ -711,7 +718,7 @@ function freshToken(island: Island, checked: Map<unknown, boolean>) {
     }
     context.push([typeof key === "symbol", name, value]);
   }
-  if (keys.isRandom && !dev) {
+  if (!dev && keys.isRandom) {
     warnOnce("fresh-key", () =>
       console.warn(
         coded(
@@ -767,6 +774,30 @@ function wrap(island: Island, made: Omit<Adopted, "html">, inner: string) {
   return `<${as}${attributes}>${inner}</${as}>`;
 }
 
+function collectFresh(
+  event: RequestEvent,
+  origin: Part,
+  key: string,
+  draw: () => { result: string; reads: Set<Part> },
+) {
+  const collect = collector(event);
+  if (collect == null) {
+    return;
+  }
+  try {
+    collect({
+      key,
+      html: draw().result,
+      part: origin,
+      needs: needsOf(draw().reads, origin),
+    });
+  } catch (error) {
+    if (!awaited(error, origin.name)) {
+      throw error;
+    }
+  }
+}
+
 function adopt(
   event: RequestEvent,
   scope: Scope,
@@ -774,9 +805,6 @@ function adopt(
 ): Adopted | null {
   const { part: origin, key, render: mode, as, module } = island;
   track(event.locals).islands++;
-  const isDeferred = mode === "deferred" && !origin.isPrivate;
-  const isFresh = mode === "fresh";
-  const ssr = mode !== "client";
   if (as === "tbody" && mode !== "server") {
     throw new Error(
       coded(
@@ -785,15 +813,18 @@ function adopt(
       ),
     );
   }
+  const isDeferred = mode === "deferred" && !origin.isPrivate;
+  const isFresh = mode === "fresh";
+  const isSsr = mode !== "client";
   const { loaded } = origin;
   if (
     loaded == null ||
-    (origin.isInline &&
-      ssr &&
+    (isSsr &&
       !isDeferred &&
       !isFresh &&
       mode !== "streamed" &&
-      module == null)
+      module == null &&
+      origin.isInline)
   ) {
     return null;
   }
@@ -834,21 +865,7 @@ function adopt(
       };
     }
     if (isFresh) {
-      const collect = collector(event);
-      if (collect != null) {
-        try {
-          collect({
-            key,
-            html: draw().result,
-            part: origin,
-            needs: needsOf(draw().reads, origin),
-          });
-        } catch (error) {
-          if (!awaited(error, origin.name)) {
-            throw error;
-          }
-        }
-      }
+      collectFresh(event, origin, key, draw);
       return {
         state: "fresh",
         file: null,
@@ -858,7 +875,7 @@ function adopt(
         token: freshToken(island, new Map()),
       };
     }
-    if (!ssr) {
+    if (!isSsr) {
       const outlined = outlineFor(event, `${origin.hash}:${key}`, html, key);
       return {
         state: "client",
@@ -977,8 +994,6 @@ async function streamed(
   }
 }
 
-
-
 const PAGE_END = "</html>";
 
 function appended(
@@ -996,7 +1011,7 @@ function appended(
   let isBodyDone = false;
   let isCanceled = false;
   let seen = "";
-  let notify = () => {};
+  let notify: (() => void) | null = null;
   let reading: Promise<ReadableStreamReadResult<Uint8Array>> | null = null;
   for (const { file, html } of jobs) {
     void html.then((text) => {
@@ -1006,10 +1021,11 @@ function appended(
           `${text}${script}__svelteIslandsStream(${JSON.stringify(file)})</script>`,
         );
       }
-      notify();
+      notify?.();
     });
   }
   return new ReadableStream<Uint8Array>({
+    // eslint-disable-next-line sonarjs/cognitive-complexity
     async pull(controller) {
       for (;;) {
         if (isPageDone && ready.length > 0) {
@@ -1166,13 +1182,14 @@ function crawlable({ parts, files }: { parts: Set<Part>; files: Set<string> }) {
     );
 }
 
-
-
 function swapped(early: Set<string>, nonce: string | null) {
   return early.size === 0
     ? []
     : [
-        `<script${attribute("nonce", nonce)}>${SWAP}(${JSON.stringify([settings.prefix, [...early]])
+        `<script${attribute("nonce", nonce)}>${SWAP}(${JSON.stringify([
+          settings.prefix,
+          [...early],
+        ])
           .slice(1, -1)
           .replaceAll("<", String.raw`\u003c`)})</script>`,
       ];
@@ -1262,7 +1279,8 @@ function sendable(value: unknown, checked: Map<unknown, boolean>) {
 }
 
 function markerOf(island: Shell) {
-  const marked = island.scope == null ? null : Reflect.get(island.scope, SCOPE);
+  const marked: unknown =
+    island.scope == null ? null : Reflect.get(island.scope, SCOPE);
   return isMarked(marked) ? marked : null;
 }
 
@@ -1296,8 +1314,6 @@ function valuesOf(
   }
   return values;
 }
-
-const KIT_CONTEXTS = new Set(["__request__", "__svelte__"]);
 
 function nameOf(key: unknown) {
   if (typeof key === "string") {
@@ -1333,7 +1349,10 @@ function contextsOf(island: Shell, checked: Map<unknown, boolean>) {
   return kept;
 }
 
-function scriptOf(shells: ReadonlyArray<Shell>, checked: Map<unknown, boolean>) {
+function scriptOf(
+  shells: ReadonlyArray<Shell>,
+  checked: Map<unknown, boolean>,
+) {
   for (const island of shells) {
     const marked = markerOf(island);
     if (marked?.script == null || island.page == null) {
@@ -1372,7 +1391,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
   const liveOf = (island: Shell) => {
     const marked = markerOf(island);
     return script != null && marked?.script === script.id
-      ? new Set(marked.live ?? [])
+      ? new Set(marked.live)
       : new Set<string>();
   };
   const scopeFor = (
@@ -1400,7 +1419,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
       shared = scopes[sent.at] ?? null;
     }
     for (const [name, value] of Object.entries(values)) {
-      if (shared == null || (marked != null && marked.own.includes(name))) {
+      if (shared == null || marked?.own.includes(name)) {
         sent.own[name] = value;
       } else {
         shared[name] = value;
@@ -1472,7 +1491,8 @@ function inject(html: string, event: RequestEvent) {
   }
   let inline = 0;
   let external = 0;
-  for (const sent of found?.parts ?? []) {
+  const parts = found?.parts ?? [];
+  for (const sent of parts) {
     if (sent.isInline) {
       inline += sent.bytes;
     } else {
@@ -1513,7 +1533,7 @@ function injected(
       ? [`<script${attribute("nonce", nonce)}>${STREAM}</script>`]
       : []),
     ...(shell?.head ?? []),
-    ...(found != null && found.statics > 0 && !isShell
+    ...(!isShell && found != null && found.statics > 0
       ? [`<meta name="svelte-islands-static" content="${found.statics}">`]
       : []),
   ];
@@ -1766,8 +1786,10 @@ async function askedFor(event: RequestEvent) {
   }
   try {
     const body: unknown = JSON.parse(text);
-    const source = typeof body === "object" && body != null && "u" in body ? body.u : null;
-    const tokens = typeof body === "object" && body != null && "t" in body ? body.t : null;
+    const source =
+      typeof body === "object" && body != null && "u" in body ? body.u : null;
+    const tokens =
+      typeof body === "object" && body != null && "t" in body ? body.t : null;
     return {
       source: typeof source === "string" ? source : null,
       tokens: Array.isArray(tokens)
@@ -1786,7 +1808,10 @@ function tokenOf(text: string): Token | null {
   }
   try {
     const value = deserialize(payload);
-    return typeof value === "object" && value != null && "r" in value && "m" in value
+    return typeof value === "object" &&
+      value != null &&
+      "r" in value &&
+      "m" in value
       ? (value as Token)
       : null;
   } catch {
@@ -1805,7 +1830,11 @@ async function renderAlone(
   const tokens: Array<Token> = [];
   for (const text of texts) {
     const token = tokenOf(text);
-    if (token == null || !readersByName.has(token.r) || !freshBodies.has(token.m)) {
+    if (
+      token == null ||
+      !readersByName.has(token.r) ||
+      !freshBodies.has(token.m)
+    ) {
       return null;
     }
     tokens.push(token);
@@ -1840,7 +1869,12 @@ async function renderAlone(
             idPrefix: `f${made.hash.slice(0, 6).replaceAll("-", "_")}`,
           }).body,
       );
-      found.push({ key: token.k, html: result, part: made, needs: needsOf(reads, made) });
+      found.push({
+        key: token.k,
+        html: result,
+        part: made,
+        needs: needsOf(reads, made),
+      });
     }
     return found;
   } catch (error) {
@@ -1858,10 +1892,15 @@ async function freshen(event: RequestEvent) {
     return privately(404);
   }
   if (asked.tokens.length > 0) {
-    const alone = await deadline(
-      renderAlone(asked.tokens, event, target),
-      limits().timeout,
-    ).catch(() => undefined);
+    let alone: Awaited<ReturnType<typeof renderAlone>> | undefined;
+    try {
+      alone = await deadline(
+        renderAlone(asked.tokens, event, target),
+        limits().timeout,
+      );
+    } catch {
+      alone = undefined;
+    }
     if (alone === undefined) {
       return privately(502);
     }
@@ -2167,10 +2206,12 @@ export function islandsHandle({
     keys.isRandom = false;
   }
   for (const [name, value] of Object.entries(readers)) {
-    if (isReader(value)) {
-      readerNames.set(value, name);
-      readersByName.set(name, value);
+    if (!isReader(value)) {
+      continue;
     }
+
+    readerNames.set(value, name);
+    readersByName.set(name, value);
   }
   config.store = store;
   config.memory = memory;

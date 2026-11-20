@@ -170,7 +170,9 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import { islands } from "svelte-islands/vite";
 import { defineConfig } from "vite";
 
-export default defineConfig({ plugins: [sveltekit(), islands({ hooks: false })] });
+export default defineConfig({
+  plugins: [sveltekit(), islands({ hooks: false })],
+});
 ```
 
 Then write the handle, with `islandsHandle` from `svelte-islands/server` first in `sequence`, and the transport, with `islandsTransport` from `svelte-islands`:

@@ -1,10 +1,10 @@
-import type { Node } from "./extract.js";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { parse } from "svelte/compiler";
+import type { Node } from "./extract.js";
 import { children, nodesOf } from "./extract.js";
 import { vite as addPlugin } from "./init.js";
 
@@ -81,7 +81,8 @@ type Change = { start: number; end: number; text: string };
 
 function applied(code: string, changes: ReadonlyArray<Change>) {
   let result = code;
-  for (const change of changes.toSorted((a, b) => b.start - a.start)) {
+  const sorted = changes.toSorted((a, b) => b.start - a.start);
+  for (const change of sorted) {
     result = `${result.slice(0, change.start)}${change.text}${result.slice(change.end)}`;
   }
   return result;
@@ -141,7 +142,6 @@ function removeSpecifier(
   }
   const index = specifiers.indexOf(found.specifier);
   const next = specifiers[index + 1];
-  const previous = specifiers[index - 1];
   if (next != null) {
     return {
       start: span(found.specifier, at).start,
@@ -149,8 +149,12 @@ function removeSpecifier(
       text: "",
     };
   }
+  const previous = specifiers[index - 1];
   return {
-    start: previous == null ? span(found.specifier, at).start : span(previous, at).end,
+    start:
+      previous == null
+        ? span(found.specifier, at).start
+        : span(previous, at).end,
     end: span(found.specifier, at).end,
     text: "",
   };
@@ -242,8 +246,7 @@ function unwrapped(node: Node | null | undefined): Node | null {
   if (node == null) {
     return null;
   }
-  return node.type === "TSAsExpression" ||
-    node.type === "TSSatisfiesExpression"
+  return node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression"
     ? unwrapped(node.expression as Node)
     : node;
 }
@@ -262,10 +265,10 @@ function optionsOf(call: Node) {
     const key = property.key as Node | undefined;
     const name = key?.name ?? key?.value;
     if (
+      typeof name !== "string" ||
       property.type !== "Property" ||
       property.computed === true ||
-      property.kind !== "init" ||
-      typeof name !== "string"
+      property.kind !== "init"
     ) {
       return null;
     }
@@ -295,8 +298,7 @@ function isOnlyImports(code: string) {
     at.body.every((statement) => statement.type === "ImportDeclaration") &&
     at.body.every((statement) =>
       (statement.specifiers as Array<Node>).every(
-        (specifier) =>
-          uses(at, (specifier.local as Node).name as string) === 0,
+        (specifier) => uses(at, (specifier.local as Node).name as string) === 0,
       ),
     )
   );
@@ -304,7 +306,9 @@ function isOnlyImports(code: string) {
 
 function exportLine(name: string, value: string) {
   if (/^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(value)) {
-    return value === name ? `export { ${name} };` : `export { ${value} as ${name} };`;
+    return value === name
+      ? `export { ${name} };`
+      : `export { ${value} as ${name} };`;
   }
   return `export const ${name} = ${value};`;
 }
@@ -323,6 +327,151 @@ export type ServerPlan =
       settings: Array<[string, string]>;
     };
 
+function capitalized(name: string) {
+  return `${name[0]?.toUpperCase() ?? ""}${name.slice(1)}`;
+}
+
+function planServerWithExports(
+  rest: string,
+  app: Array<[string, string]>,
+  settings: Array<[string, string]>,
+): ServerPlan {
+  const exported = app.map(
+    ([name, value]) => `export const islands${capitalized(name)} = ${value};`,
+  );
+  const islands =
+    app.length === 0
+      ? null
+      : `export {\n${app.map(([name]) => `  islands${capitalized(name)} as ${name},`).join("\n")}\n} from "./hooks.server";\n`;
+  return {
+    kind: "zero",
+    hooks: tidy(
+      exported.length === 0 ? rest : `${rest}\n\n${exported.join("\n")}`,
+    ),
+    islands,
+    settings,
+  };
+}
+
+function planServerWithoutExports(
+  rest: string,
+  app: Array<[string, string]>,
+  settings: Array<[string, string]>,
+): ServerPlan {
+  const islands =
+    app.length === 0
+      ? null
+      : tidy(
+          `${rest}\n\n${app.map(([name, value]) => exportLine(name, value)).join("\n")}`,
+        );
+  const isEmpty = rest.trim() === "" || isOnlyImports(rest);
+  if (!isEmpty && islands == null) {
+    return { kind: "zero", hooks: tidy(rest), islands: null, settings };
+  }
+  return { kind: "zero", hooks: null, islands, settings };
+}
+
+function splitHandleOptions(
+  options: Map<string, Node>,
+  code: string,
+  at: Program,
+):
+  | { settings: Array<[string, string]>; app: Array<[string, string]> }
+  | { reason: string } {
+  const settings: Array<[string, string]> = [];
+  const app: Array<[string, string]> = [];
+  for (const [name, value] of options) {
+    if (SETTINGS.has(name) && isConstant(value)) {
+      settings.push([name, textOf(value, code, at)]);
+    } else if (APP.has(name)) {
+      app.push([name, textOf(value, code, at)]);
+    } else {
+      return {
+        reason: `the handle's ${name} option ${SETTINGS.has(name) ? "isn't a constant" : "isn't one it knows"}`,
+      };
+    }
+  }
+  return { settings, app };
+}
+
+function unwrappedParent(at: Program, call: Node): Node | undefined {
+  const parents = withParents(at);
+  let parent = parents.get(call);
+  while (parent != null && unwrapped(parent) !== parent) {
+    parent = parents.get(parent);
+  }
+  return parent;
+}
+
+function sequenceChanges(
+  at: Program,
+  code: string,
+  call: Node,
+  parent: Node,
+): Array<Change> | null {
+  const args = parent.arguments as Array<Node>;
+  const others = args.filter((arg) => unwrapped(arg) !== call);
+  const [only] = others;
+  const changes: Array<Change> = [];
+  if (only != null && others.length === 1) {
+    changes.push({ ...span(parent, at), text: textOf(only, code, at) });
+  } else {
+    const index = args.findIndex((arg) => unwrapped(arg) === call);
+    const next = args[index + 1];
+    const own = args[index];
+    if (own == null || next == null) {
+      return null;
+    }
+    changes.push({
+      start: span(own, at).start,
+      end: span(next, at).start,
+      text: "",
+    });
+  }
+  const sequence = importOf(at, "@sveltejs/kit/hooks", "sequence");
+  if (
+    sequence != null &&
+    others.length === 1 &&
+    uses(at, sequence.local) === 1
+  ) {
+    changes.push(removeSpecifier(sequence, code, at));
+  }
+  return changes;
+}
+
+function handleRemoval(
+  at: Program,
+  code: string,
+  call: Node,
+): { reason: string } | { changes: Array<Change>; whole: Node | null } {
+  const declarator = at.body
+    .map((statement) => exportOf(statement))
+    .find((found) => found != null && unwrapped(found.init as Node) === call);
+  if (declarator != null) {
+    const statement = at.body.find((each) => exportOf(each) === declarator);
+    if (statement == null) {
+      return { reason: "it can't find the handle's export" };
+    }
+    return {
+      changes: [{ ...lineSpan(statement, code, at), text: "" }],
+      whole: declarator,
+    };
+  }
+  const parent = unwrappedParent(at, call);
+  if (
+    parent?.type === "CallExpression" &&
+    (parent.callee as Node).type === "Identifier" &&
+    importOf(at, "@sveltejs/kit/hooks", "sequence")?.local ===
+      (parent.callee as Node).name
+  ) {
+    const changes = sequenceChanges(at, code, call, parent);
+    return changes == null
+      ? { reason: "the handle isn't first in sequence()" }
+      : { changes, whole: null };
+  }
+  return { reason: "the handle isn't exported directly or through sequence()" };
+}
+
 /**
  * Plans the move of a 1.x `src/hooks.server` file: the library's handle goes,
  * its settings go to the Vite plugin, and its store, `prepare`, and `vary` go
@@ -339,101 +488,47 @@ export function planServer(code: string): ServerPlan {
   }
   const calls = callsOf(at, handle.local);
   const [call] = calls;
-  if (calls.length !== 1 || call == null) {
-    return { kind: "manual", reason: `it calls ${handle.local}() more than once, or passes it around` };
+  if (call == null || calls.length !== 1) {
+    return {
+      kind: "manual",
+      reason: `it calls ${handle.local}() more than once, or passes it around`,
+    };
   }
   if (uses(at, handle.local) !== 1) {
-    return { kind: "manual", reason: `it uses ${handle.local} other than by calling it` };
+    return {
+      kind: "manual",
+      reason: `it uses ${handle.local} other than by calling it`,
+    };
   }
   const options = optionsOf(call);
   if (options == null) {
-    return { kind: "manual", reason: "the handle's options aren't an object literal" };
+    return {
+      kind: "manual",
+      reason: "the handle's options aren't an object literal",
+    };
   }
-  const settings: Array<[string, string]> = [];
-  const app: Array<[string, string]> = [];
-  for (const [name, value] of options) {
-    if (SETTINGS.has(name) && isConstant(value)) {
-      settings.push([name, textOf(value, code, at)]);
-    } else if (APP.has(name)) {
-      app.push([name, textOf(value, code, at)]);
-    } else {
-      return {
-        kind: "manual",
-        reason: `the handle's ${name} option ${SETTINGS.has(name) ? "isn't a constant" : "isn't one it knows"}`,
-      };
-    }
+  const split = splitHandleOptions(options, code, at);
+  if ("reason" in split) {
+    return { kind: "manual", reason: split.reason };
   }
-  const parents = withParents(at);
-  const changes: Array<Change> = [removeSpecifier(handle, code, at)];
-  let parent = parents.get(call);
-  while (parent != null && unwrapped(parent) !== parent) {
-    parent = parents.get(parent);
+  const removal = handleRemoval(at, code, call);
+  if ("reason" in removal) {
+    return { kind: "manual", reason: removal.reason };
   }
-  const declarator = at.body.map(exportOf).find((found) => found != null && unwrapped(found.init as Node) === call);
-  let isWhole = false;
-  if (declarator != null) {
-    const statement = at.body.find((each) => exportOf(each) === declarator);
-    if (statement == null) {
-      return { kind: "manual", reason: "it can't find the handle's export" };
-    }
-    changes.push({ ...lineSpan(statement, code, at), text: "" });
-    isWhole = true;
-  } else if (
-    parent?.type === "CallExpression" &&
-    (parent.callee as Node).type === "Identifier" &&
-    importOf(at, "@sveltejs/kit/hooks", "sequence")?.local === (parent.callee as Node).name
-  ) {
-    const args = parent.arguments as Array<Node>;
-    const others = args.filter((arg) => unwrapped(arg) !== call);
-    const [only] = others;
-    if (others.length === 1 && only != null) {
-      changes.push({ ...span(parent, at), text: textOf(only, code, at) });
-    } else {
-      const index = args.findIndex((arg) => unwrapped(arg) === call);
-      const next = args[index + 1];
-      const own = args[index];
-      if (own == null || next == null) {
-        return { kind: "manual", reason: "the handle isn't first in sequence()" };
-      }
-      changes.push({ start: span(own, at).start, end: span(next, at).start, text: "" });
-    }
-    const sequence = importOf(at, "@sveltejs/kit/hooks", "sequence");
-    if (others.length === 1 && sequence != null && uses(at, sequence.local) === 1) {
-      changes.push(removeSpecifier(sequence, code, at));
-    }
-  } else {
-    return { kind: "manual", reason: "the handle isn't exported directly or through sequence()" };
-  }
-  const rest = applied(code, changes);
+  const { settings, app } = split;
+  const rest = applied(code, [
+    removeSpecifier(handle, code, at),
+    ...removal.changes,
+  ]);
+  const whole = removal.whole;
   const hasExports = at.body.some(
     (statement) =>
       statement.type.startsWith("Export") &&
-      !(isWhole && exportOf(statement) === declarator),
+      (whole == null || exportOf(statement) !== whole),
   );
-  if (!hasExports) {
-    const islands =
-      app.length === 0
-        ? null
-        : tidy(
-            `${rest}\n\n${app.map(([name, value]) => exportLine(name, value)).join("\n")}`,
-          );
-    const isEmpty = rest.trim() === "" || isOnlyImports(rest);
-    if (!isEmpty && islands == null) {
-      return { kind: "zero", hooks: tidy(rest), islands: null, settings };
-    }
-    return { kind: "zero", hooks: null, islands, settings };
-  }
-  const exported = app.map(([name, value]) => `export const islands${name[0]?.toUpperCase() ?? ""}${name.slice(1)} = ${value};`);
-  const islands =
-    app.length === 0
-      ? null
-      : `export {\n${app.map(([name]) => `  islands${name[0]?.toUpperCase() ?? ""}${name.slice(1)} as ${name},`).join("\n")}\n} from "./hooks.server";\n`;
-  return {
-    kind: "zero",
-    hooks: tidy(exported.length === 0 ? rest : `${rest}\n\n${exported.join("\n")}`),
-    islands,
-    settings,
-  };
+  return hasExports
+    ? planServerWithExports(rest, app, settings)
+    : planServerWithoutExports(rest, app, settings);
 }
 
 export type UniversalPlan =
@@ -456,12 +551,18 @@ export function planUniversal(code: string): UniversalPlan {
   }
   const calls = callsOf(at, transport.local);
   const [call] = calls;
-  if (calls.length !== 1 || call == null || uses(at, transport.local) !== 1) {
-    return { kind: "manual", reason: `it uses ${transport.local} other than by calling it once` };
+  if (call == null || calls.length !== 1 || uses(at, transport.local) !== 1) {
+    return {
+      kind: "manual",
+      reason: `it uses ${transport.local} other than by calling it once`,
+    };
   }
   const options = optionsOf(call);
   if (options == null) {
-    return { kind: "manual", reason: "the transport's options aren't an object literal" };
+    return {
+      kind: "manual",
+      reason: "the transport's options aren't an object literal",
+    };
   }
   const settings: Array<[string, string]> = [];
   let codecs: string | null = null;
@@ -471,11 +572,16 @@ export function planUniversal(code: string): UniversalPlan {
     } else if (name === "codecs") {
       codecs = textOf(value, code, at);
     } else if (name !== "prefix") {
-      return { kind: "manual", reason: `the transport's ${name} option isn't one it can move` };
+      return {
+        kind: "manual",
+        reason: `the transport's ${name} option isn't one it can move`,
+      };
     }
   }
   const changes: Array<Change> = [removeSpecifier(transport, code, at)];
-  const statement = at.body.find((each) => unwrapped(exportOf(each)?.init as Node | undefined) === call);
+  const statement = at.body.find(
+    (each) => unwrapped(exportOf(each)?.init as Node | undefined) === call,
+  );
   if (codecs == null && statement != null) {
     changes.push({ ...lineSpan(statement, code, at), text: "" });
   } else {
@@ -512,7 +618,9 @@ export function withOptions(
   code: string | null,
   options: ReadonlyArray<[string, string]>,
 ) {
-  const entries = options.map(([name, value]) => `${name}: ${value}`).join(", ");
+  const entries = options
+    .map(([name, value]) => `${name}: ${value}`)
+    .join(", ");
   let added: string | null;
   try {
     added = addPlugin(code);
@@ -520,30 +628,43 @@ export function withOptions(
     if (options.length === 0 || !(error instanceof Error)) {
       throw error;
     }
-    throw new Error(`${error.message}, and add these options to islands(): { ${entries} }`);
+    throw new Error(
+      `${error.message}, and add these options to islands(): { ${entries} }`,
+    );
   }
-  const base = added ?? code ?? "";
   if (options.length === 0) {
     return added;
   }
+  const base = added ?? code ?? "";
   const at = program(base);
-  const plugin = at == null ? null : importOf(at, "svelte-islands/vite", "islands");
+  const plugin =
+    at == null ? null : importOf(at, "svelte-islands/vite", "islands");
   const [call] = plugin == null || at == null ? [] : callsOf(at, plugin.local);
   if (at == null || call == null) {
-    throw new Error(`can't find islands() in the Vite config, so add these options to it yourself: { ${entries} }`);
+    throw new Error(
+      `can't find islands() in the Vite config, so add these options to it yourself: { ${entries} }`,
+    );
   }
   const [first] = call.arguments as Array<Node>;
   if (first == null) {
     const { end } = span(call, at);
-    return applied(base, [{ start: end - 1, end: end - 1, text: `{ ${entries} }` }]);
+    return applied(base, [
+      { start: end - 1, end: end - 1, text: `{ ${entries} }` },
+    ]);
   }
   if (first.type !== "ObjectExpression") {
-    throw new Error(`islands() in the Vite config takes something other than an object, so add these options to it yourself: { ${entries} }`);
+    throw new Error(
+      `islands() in the Vite config takes something other than an object, so add these options to it yourself: { ${entries} }`,
+    );
   }
   const { start } = span(first, at);
   const isEmpty = (first.properties as Array<Node>).length === 0;
   return applied(base, [
-    { start: start + 1, end: isEmpty ? span(first, at).end - 1 : start + 1, text: isEmpty ? ` ${entries} ` : ` ${entries},` },
+    {
+      start: start + 1,
+      end: isEmpty ? span(first, at).end - 1 : start + 1,
+      text: isEmpty ? ` ${entries} ` : ` ${entries},`,
+    },
   ]);
 }
 
@@ -652,8 +773,183 @@ async function sources(dir: string): Promise<Array<string>> {
 }
 
 type Write = { file: string; text: string | null };
+type Source = { file: string | null; code: string | null };
+type Hooks = { writes: Array<Write>; settings: Array<[string, string]> };
 
-export async function run(args: Array<string>, { out, err }: Output = TERMINAL) {
+async function readFirst(
+  root: string,
+  names: ReadonlyArray<string>,
+): Promise<Source> {
+  const file = first(root, names);
+  return {
+    file,
+    code: file == null ? null : await contents(path.join(root, file)),
+  };
+}
+
+function renamedWrites(server: Source, universal: Source): Array<Write> {
+  const writes: Array<Write> = [];
+  const handle =
+    server.code == null
+      ? null
+      : renamed(
+          server.code,
+          "svelte-islands/server",
+          "handle",
+          "islandsHandle",
+        );
+  if (handle != null && server.file != null) {
+    writes.push({ file: server.file, text: handle });
+  }
+  const transport =
+    universal.code == null
+      ? null
+      : renamed(
+          universal.code,
+          "svelte-islands",
+          "islands",
+          "islandsTransport",
+        );
+  if (transport != null && universal.file != null) {
+    writes.push({ file: universal.file, text: transport });
+  }
+  return writes;
+}
+
+function noteManual(
+  out: Output["out"],
+  file: string | null,
+  plan: ServerPlan | UniversalPlan,
+) {
+  if (plan.kind === "manual") {
+    out(`note: ${file} stays as it is, because ${plan.reason}`);
+  }
+}
+
+function zeroHooks(
+  server: Source,
+  universal: Source,
+  serverPlan: ServerPlan,
+  universalPlan: UniversalPlan,
+  islandsFile: string | null,
+): Hooks {
+  const writes: Array<Write> = [];
+  const settings: Array<[string, string]> = [];
+  if (serverPlan.kind === "zero" && server.file != null) {
+    writes.push({ file: server.file, text: serverPlan.hooks });
+    settings.push(...serverPlan.settings);
+    if (islandsFile != null && serverPlan.islands != null) {
+      writes.push({ file: islandsFile, text: serverPlan.islands });
+    }
+  }
+  if (universalPlan.kind === "zero" && universal.file != null) {
+    writes.push({ file: universal.file, text: universalPlan.hooks });
+    settings.push(...universalPlan.settings);
+  }
+  return { writes, settings };
+}
+
+function planHooks(
+  root: string,
+  server: Source,
+  universal: Source,
+  out: Output["out"],
+): Hooks {
+  const islandsFile =
+    server.file == null
+      ? null
+      : server.file.replace("hooks.server", "islands.server");
+  const planned: ServerPlan =
+    server.code == null ? { kind: "none" } : planServer(server.code);
+  const serverPlan: ServerPlan =
+    islandsFile != null &&
+    planned.kind === "zero" &&
+    planned.islands != null &&
+    existsSync(path.join(root, islandsFile))
+      ? {
+          kind: "manual",
+          reason: `${islandsFile} already exists, and the store would have to move into it`,
+        }
+      : planned;
+  const universalPlan: UniversalPlan =
+    universal.code == null ? { kind: "none" } : planUniversal(universal.code);
+  if (serverPlan.kind === "manual" || universalPlan.kind === "manual") {
+    noteManual(out, server.file, serverPlan);
+    noteManual(out, universal.file, universalPlan);
+    return {
+      writes: renamedWrites(server, universal),
+      settings: [["hooks", "false"]],
+    };
+  }
+  return zeroHooks(server, universal, serverPlan, universalPlan, islandsFile);
+}
+
+async function planVite(
+  root: string,
+  settings: Array<[string, string]>,
+  err: Output["err"],
+) {
+  const file = first(root, VITE_CONFIGS) ?? "vite.config.ts";
+  try {
+    const vite = withOptions(await contents(path.join(root, file)), settings);
+    return { write: vite == null ? null : { file, text: vite }, isClean: true };
+  } catch (error) {
+    err(
+      `skipped: ${file}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { write: null, isClean: false };
+  }
+}
+
+async function importWrites(
+  root: string,
+  writes: ReadonlyArray<Write>,
+): Promise<Array<Write>> {
+  const written = new Set(writes.map((write) => path.join(root, write.file)));
+  const files = await sources(path.join(root, "src"));
+  const found: Array<Write> = [];
+  for (const file of files) {
+    if (written.has(file)) {
+      continue;
+    }
+    const code = await contents(file);
+    const next =
+      code == null ? null : sourceFile(code, file.endsWith(".svelte"));
+    if (next != null) {
+      found.push({ file: path.relative(root, file), text: next });
+    }
+  }
+  return found;
+}
+
+async function applyWrites(
+  root: string,
+  writes: ReadonlyArray<Write>,
+  out: Output["out"],
+) {
+  for (const write of writes) {
+    const file = path.join(root, write.file);
+    const text =
+      write.text == null
+        ? null
+        : (sourceFile(write.text, write.file.endsWith(".svelte")) ??
+          write.text);
+    if (text == null) {
+      await rm(file, { force: true });
+      out(`deleted: ${write.file}`);
+      continue;
+    }
+    const isNew = !existsSync(file);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, text);
+    out(`${isNew ? "created" : "updated"}: ${write.file}`);
+  }
+}
+
+export async function run(
+  args: Array<string>,
+  { out, err }: Output = TERMINAL,
+) {
   let parsed: ReturnType<typeof parseCommand>;
   try {
     parsed = parseCommand(args);
@@ -672,103 +968,22 @@ export async function run(args: Array<string>, { out, err }: Output = TERMINAL) 
     err(USAGE);
     return 2;
   }
-  const serverFile = first(root, ["src/hooks.server.ts", "src/hooks.server.js"]);
-  const universalFile = first(root, ["src/hooks.ts", "src/hooks.js"]);
-  const serverCode = serverFile == null ? null : await contents(path.join(root, serverFile));
-  const universalCode = universalFile == null ? null : await contents(path.join(root, universalFile));
-  const planned = serverCode == null ? ({ kind: "none" } as const) : planServer(serverCode);
-  const islandsFile =
-    serverFile == null ? null : serverFile.replace("hooks.server", "islands.server");
-  const server =
-    planned.kind === "zero" &&
-    planned.islands != null &&
-    islandsFile != null &&
-    existsSync(path.join(root, islandsFile))
-      ? ({
-          kind: "manual",
-          reason: `${islandsFile} already exists, and the store would have to move into it`,
-        } as const)
-      : planned;
-  const universal = universalCode == null ? ({ kind: "none" } as const) : planUniversal(universalCode);
-  const writes: Array<Write> = [];
-  const settings: Array<[string, string]> = [];
-  const isManual = server.kind === "manual" || universal.kind === "manual";
-  if (isManual) {
-    for (const plan of [server, universal]) {
-      if (plan.kind === "manual") {
-        out(`note: ${plan === server ? serverFile : universalFile} stays as it is, because ${plan.reason}`);
-      }
-    }
-    settings.push(["hooks", "false"]);
-    const handle =
-      serverCode == null
-        ? null
-        : renamed(serverCode, "svelte-islands/server", "handle", "islandsHandle");
-    if (serverFile != null && handle != null) {
-      writes.push({ file: serverFile, text: handle });
-    }
-    const transport =
-      universalCode == null
-        ? null
-        : renamed(universalCode, "svelte-islands", "islands", "islandsTransport");
-    if (universalFile != null && transport != null) {
-      writes.push({ file: universalFile, text: transport });
-    }
-  } else {
-    if (server.kind === "zero" && serverFile != null) {
-      writes.push({ file: serverFile, text: server.hooks });
-      settings.push(...server.settings);
-      if (server.islands != null && islandsFile != null) {
-        writes.push({ file: islandsFile, text: server.islands });
-      }
-    }
-    if (universal.kind === "zero" && universalFile != null) {
-      writes.push({ file: universalFile, text: universal.hooks });
-      settings.push(...universal.settings);
-    }
+  const server = await readFirst(root, [
+    "src/hooks.server.ts",
+    "src/hooks.server.js",
+  ]);
+  const universal = await readFirst(root, ["src/hooks.ts", "src/hooks.js"]);
+  const { settings, writes } = planHooks(root, server, universal, out);
+  const vite = await planVite(root, settings, err);
+  if (vite.write != null) {
+    writes.push(vite.write);
   }
-  const viteFile = first(root, VITE_CONFIGS) ?? "vite.config.ts";
-  let isClean = true;
-  try {
-    const vite = withOptions(await contents(path.join(root, viteFile)), settings);
-    if (vite != null) {
-      writes.push({ file: viteFile, text: vite });
-    }
-  } catch (error) {
-    isClean = false;
-    err(`skipped: ${viteFile}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const written = new Set(writes.map((write) => path.join(root, write.file)));
-  for (const file of await sources(path.join(root, "src"))) {
-    if (written.has(file)) {
-      continue;
-    }
-    const code = await contents(file);
-    const next = code == null ? null : sourceFile(code, file.endsWith(".svelte"));
-    if (next != null) {
-      writes.push({ file: path.relative(root, file), text: next });
-    }
-  }
-  for (const write of writes) {
-    const file = path.join(root, write.file);
-    const text =
-      write.text == null
-        ? null
-        : (sourceFile(write.text, write.file.endsWith(".svelte")) ?? write.text);
-    if (text == null) {
-      await rm(file, { force: true });
-      out(`deleted: ${write.file}`);
-      continue;
-    }
-    const isNew = !existsSync(file);
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, text);
-    out(`${isNew ? "created" : "updated"}: ${write.file}`);
-  }
+  writes.push(...(await importWrites(root, writes)));
+  await applyWrites(root, writes, out);
   if (writes.length === 0) {
     out("Nothing to change: the app already looks like 2.0.");
   }
-  return isClean ? 0 : 1;
+  return vite.isClean ? 0 : 1;
 }
 
 function parseCommand(args: Array<string>) {
@@ -778,4 +993,3 @@ function parseCommand(args: Array<string>) {
     options: { help: { type: "boolean", short: "h" } },
   });
 }
-

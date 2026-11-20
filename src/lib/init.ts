@@ -1,10 +1,12 @@
+import type { AST } from "svelte/compiler";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
-import { type AST, parse as parseSvelte } from "svelte/compiler";
-import { children, type Node, nodesOf } from "./extract.js";
+import { parse as parseSvelte } from "svelte/compiler";
+import type { Node } from "./extract.js";
+import { children, nodesOf } from "./extract.js";
 
 const USAGE = `Usage: svelte-islands init [<directory>] [--store redis|r2|none]
 
@@ -44,9 +46,13 @@ function callsIn(text: string, name: string) {
   }
   const found: Array<{ start: number; end: number }> = [];
   const visit = (node: Node) => {
-    const callee = node.type === "CallExpression" ? (node.callee as Node) : null;
+    const callee =
+      node.type === "CallExpression" ? (node.callee as Node) : null;
     if (callee?.type === "Identifier" && callee.name === name) {
-      found.push({ start: node.start - OPEN.length, end: node.end - OPEN.length });
+      found.push({
+        start: node.start - OPEN.length,
+        end: node.end - OPEN.length,
+      });
     }
     for (const child of children(node)) {
       visit(child);
@@ -81,7 +87,7 @@ function fresh(text: string, name: string) {
   let candidate = name;
   for (
     let count = 2;
-    new RegExp(`\\b${candidate}\\b`, "u").test(text);
+    new RegExp(String.raw`\b${candidate}\b`, "u").test(text);
     count++
   ) {
     candidate = `${name}${count}`;
@@ -222,6 +228,19 @@ export async function run(
     err(USAGE);
     return 2;
   }
+  const isClean = await isAppliedCleanly(root, store, { out, err });
+  const note = NOTES[store];
+  if (note != null) {
+    out(note);
+  }
+  return isClean ? 0 : 1;
+}
+
+async function isAppliedCleanly(
+  root: string,
+  store: Store,
+  { out, err }: Output,
+) {
   let isClean = true;
   for (const step of stepsFor(root, store)) {
     const file = path.join(root, step.file);
@@ -244,11 +263,7 @@ export async function run(
       );
     }
   }
-  const note = NOTES[store];
-  if (note != null) {
-    out(note);
-  }
-  return isClean ? 0 : 1;
+  return isClean;
 }
 
 function parse(args: Array<string>) {
