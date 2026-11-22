@@ -7,9 +7,10 @@
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
   import type { Before } from "./fit.js";
-  import { fitShell, isCurrent, learnFit, measureShell } from "./fit.js";
+  import { learnFit, measureShell } from "./fit.js";
   import { scope } from "./part.js";
-  import { boot, capture, fallback, skeletonOf } from "./runtime.js";
+  import { boot } from "./runtime.js";
+  import { capture, settleShell, shellOf } from "./skeletons.js";
 
   const {
     name,
@@ -35,9 +36,7 @@
 
   const server = scope();
   const learned = $derived(server?.shape(name) ?? null);
-  const shell = $derived(
-    learned?.html ?? skeletonOf(name) ?? fallback(0, reserve),
-  );
+  const shell = $derived(learned?.html ?? shellOf(name, null, reserve));
   let element: HTMLElement | null = null;
   let before: Before | null = null;
 
@@ -51,27 +50,15 @@
     element = target;
     if (!isPending) {
       if (before != null) {
-        void learnFit(name, target, before);
+        void learnFit(name, null, target, before);
         before = null;
       }
       return capture(name, target);
     }
     const shown = target.querySelector<HTMLElement>(":scope > .island-shell");
-    if (shown == null) {
-      return;
+    if (shown != null) {
+      settleShell(shown, name, null, reserve);
     }
-    const isStale =
-      shown.hasAttribute("data-island-older") && !isCurrent(shown.getHTML());
-    shown.removeAttribute("data-island-older");
-    const known = skeletonOf(name);
-    if (
-      isStale ||
-      (known != null &&
-        shown.querySelector(":scope > .island-fallback") != null)
-    ) {
-      shown.innerHTML = known ?? fallback(0, reserve);
-    }
-    fitShell(shown, name);
   }
 
   onMount(boot);
@@ -86,7 +73,7 @@
   {#if isPending}
     <div
       class="island-shell island-delayed"
-      data-island-older={learned?.isOlder === true ? "" : undefined}
+      data-island-borrowed={learned?.isBorrowed === true ? "" : undefined}
       aria-hidden="true"
     >
       <!-- svelte-ignore hydration_html_changed -->

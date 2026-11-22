@@ -999,8 +999,26 @@ describe("pages without SvelteKit's client", () => {
       );
     });
     expect(found).toStrictEqual([
-      { html: skeletonize(SMALL), isOlder: false },
+      { html: skeletonize(SMALL), isBorrowed: true },
       null,
+    ]);
+  });
+
+  it("gives a region without a size the skeleton an island learned, marked as borrowed", async () => {
+    const handler = server.islandsHandle();
+    const found: Array<unknown> = [];
+    await page(handler, `<html><body>${KIT}</body></html>`, () => {
+      const scope = part.scope();
+      found.push(scope?.shape("row"));
+      scope?.skeleton("row", "row", () => SMALL, 1500);
+      found.push(scope?.shape("row"));
+      scope?.skeleton("row", "row", () => BIG, null);
+      found.push(scope?.shape("row"));
+    });
+    expect(found).toStrictEqual([
+      null,
+      { html: skeletonize(SMALL), isBorrowed: true },
+      { html: skeletonize(BIG), isBorrowed: false },
     ]);
   });
 
@@ -1036,8 +1054,8 @@ describe("pages without SvelteKit's client", () => {
       );
     });
     expect(found).toStrictEqual([
-      { html: "<p>old</p>", isOlder: true },
-      { html: skeletonize(BIG), isOlder: false },
+      { html: "<p>old</p>", isBorrowed: true },
+      { html: skeletonize(BIG), isBorrowed: false },
     ]);
     await vi.waitFor(() => {
       expect(

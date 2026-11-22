@@ -1,24 +1,17 @@
-import type { Attachment } from "svelte/attachments";
-import { version as kitVersion } from "$app/env";
 import { untrack } from "svelte";
 import { on } from "svelte/events";
 import type { Fresh, Strategy } from "./part.js";
 import { arrivals } from "./arrivals.svelte.js";
 import { coded } from "./errors.js";
-import { boxes, fitShell, isCurrent } from "./fit.js";
+import { boxes } from "./fit.js";
+import { idle } from "./idle.js";
 import { emit, isObserved } from "./observe.js";
 import { deserialize, onArrival, Part, quietly, settings } from "./part.js";
-import { nearest, sized } from "./sizes.js";
+import { fetchShapes, settleShell } from "./skeletons.js";
 
 const BUDGET = 64 * 1024 ** 2;
 const MARGIN = "320px";
 const DELAYS = [1000, 3000, 5000];
-const SHAPES = "skeletons.json";
-const SAVED = "svelte-islands:skeletons";
-const SAVED_LIMIT = 512 * 1024;
-const BUSY = ".island-shell, [aria-busy='true']";
-const RETRY = 250;
-const RETRY_LIMIT = 4000;
 const INTENTS = ["pointerover", "pointerdown", "focusin", "touchstart"];
 const SLICE = 8;
 const PREFETCH_BUDGET = 1024 ** 2;
@@ -35,10 +28,6 @@ export class Gone extends Error {}
 
 const values = new Map<string, { value: unknown; bytes: number }>();
 const pending = new Map<string, Promise<unknown>>();
-type Shape = { html: string; version: string | null };
-
-const skeletons = new Map<string, Shape>();
-const saved = new Map<string, Shape>();
 const claimed = new WeakSet<Element>();
 const refreshed = new Set<string>();
 const watched = new Map<Element, Set<() => void>>();
@@ -56,7 +45,6 @@ const state: {
   prefetched: number;
   prefetchedOn: string;
   isBooted: boolean;
-  isRead: boolean;
   isDraining: boolean;
   isListening: boolean;
   isFinding: boolean;
@@ -68,7 +56,6 @@ const state: {
   prefetched: 0,
   prefetchedOn: "",
   isBooted: false,
-  isRead: false,
   isDraining: false,
   isListening: false,
   isFinding: false,
@@ -618,45 +605,6 @@ export function isFirstGone(hash: string) {
   return true;
 }
 
-function built() {
-  const kit: unknown = kitVersion;
-  return settings.version ?? (typeof kit === "string" ? kit : "");
-}
-
-function usable(shapes: Map<string, Shape>, key: string) {
-  const found = shapes.get(key);
-  if (found == null) {
-    return;
-  }
-  if (found.version !== built()) {
-    if (!isCurrent(found.html)) {
-      shapes.delete(key);
-      return;
-    }
-    found.version = built();
-  }
-  return found.html;
-}
-
-async function fetchShapes() {
-  const response = await fetch(`${settings.prefix}${SHAPES}`);
-  if (!response.ok) {
-    return;
-  }
-  const found: unknown = await response.json();
-  const shapes: unknown = Reflect.get(new Object(found), "shapes");
-  if (typeof shapes !== "object" || shapes == null) {
-    return;
-  }
-  const older: unknown = Reflect.get(new Object(found), "older");
-  const stale = new Set(Array.isArray(older) ? older : []);
-  for (const [key, html] of Object.entries(shapes)) {
-    if (typeof html === "string" && skeletons.get(key)?.version !== built()) {
-      skeletons.set(key, { html, version: stale.has(key) ? null : built() });
-    }
-  }
-}
-
 function announce(want: Want) {
   for (const run of wants) {
     try {
@@ -731,7 +679,11 @@ function isClaimable(value: string | undefined): value is Claimed["state"] {
   return value != null && CLAIMABLE.has(value);
 }
 
-export function claim(part: Part, key: string): Claimed | null {
+export function claim(
+  part: Part,
+  key: string,
+  reserve?: string,
+): Claimed | null {
   if (typeof document === "undefined" || state.isBooted) {
     return null;
   }
@@ -749,12 +701,8 @@ export function claim(part: Part, key: string): Claimed | null {
       const skeleton = element.querySelector<HTMLElement>(
         ":scope > .island-shell",
       );
-      if (
-        found !== "static" &&
-        skeleton != null &&
-        skeleton.querySelector(":scope > .island-fallback") == null
-      ) {
-        keepClaimed(skeleton, part, key);
+      if (found !== "static" && skeleton != null) {
+        settleShell(skeleton, key, part.bytes, reserve);
       }
       return {
         state: found,
@@ -766,178 +714,6 @@ export function claim(part: Part, key: string): Claimed | null {
     }
   }
   return null;
-}
-
-function keepClaimed(skeleton: HTMLElement, part: Part, key: string) {
-  const own = sized(key, part.bytes);
-  if (skeleton.dataset.islandOlder != null && !isCurrent(skeleton.getHTML())) {
-    delete skeleton.dataset.islandOlder;
-    skeleton.innerHTML = skeletonOf(key, part.bytes) ?? fallback(part.bytes);
-  } else if (skeletons.get(own)?.version !== built()) {
-    skeletons.set(own, { html: skeleton.getHTML(), version: built() });
-  }
-  fitShell(skeleton, own);
-}
-
-function read() {
-  if (typeof document === "undefined" || state.isRead) {
-    return;
-  }
-  state.isRead = true;
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(SAVED) ?? "null");
-    if (typeof parsed !== "object" || parsed == null) {
-      return;
-    }
-    for (const [key, entry] of Object.entries(parsed)) {
-      if (
-        Array.isArray(entry) &&
-        typeof entry[0] === "string" &&
-        typeof entry[1] === "string"
-      ) {
-        saved.set(key, { html: entry[0], version: entry[1] });
-      }
-    }
-  } catch {
-    saved.clear();
-  }
-}
-
-function savedText() {
-  return JSON.stringify(
-    Object.fromEntries(
-      saved
-        .entries()
-        .map(([key, found]) => [key, [found.html, found.version ?? ""]]),
-    ),
-  );
-}
-
-function storeSaved() {
-  try {
-    let text = savedText();
-    while (text.length > SAVED_LIMIT && saved.size > 1) {
-      const oldest = saved.keys().next();
-      if (oldest.done === true) {
-        break;
-      }
-      saved.delete(oldest.value);
-      text = savedText();
-    }
-    localStorage.setItem(SAVED, text);
-  } catch {}
-}
-
-function save(key: string, html: string) {
-  saved.delete(key);
-  saved.set(key, { html, version: built() });
-  storeSaved();
-}
-
-export function skeletonOf(key: string, bytes: number | null = null) {
-  read();
-  return (
-    nearest((near) => usable(skeletons, near), key, bytes) ??
-    nearest((near) => usable(saved, near), key, bytes) ??
-    null
-  );
-}
-
-const WIDTHS = [48, 41, 45, 33, 47, 38, 29, 44];
-
-export function fallback(bytes: number, reserve?: string) {
-  if (reserve != null) {
-    return `<div class="island-fallback"><span class="island-media" style="block-size:${reserve.replaceAll(/[\\"&;<>]/gu, "")}"></span></div>`;
-  }
-  const lines = Math.min(12, Math.max(3, Math.round(Math.log2(bytes / 512))));
-  const bones = Array.from(
-    { length: lines },
-    (_, at) =>
-      `<span class="island-bone island-line" style="--n:${WIDTHS[at % WIDTHS.length] ?? 40}"></span>`,
-  ).join("");
-  return `<div class="island-fallback">${bones}</div>`;
-}
-
-export function idle(run: () => void) {
-  if (typeof requestIdleCallback === "function") {
-    const id = requestIdleCallback(run, { timeout: 2000 });
-    return () => {
-      cancelIdleCallback(id);
-    };
-  }
-  const id = setTimeout(run, 200);
-  return () => {
-    clearTimeout(id);
-  };
-}
-
-const shaping: {
-  promise: Promise<(element: Element) => string | null> | null;
-} = { promise: null };
-
-async function loadShaper() {
-  const { shape } = await import("./skeleton.js");
-  return shape;
-}
-
-export async function shaper() {
-  shaping.promise ??= loadShaper();
-  return shaping.promise;
-}
-
-async function learnFrom(key: string, element: Element) {
-  const shape = await shaper();
-  const shaped = shape(element);
-  if (
-    shaped != null &&
-    shaped !== "" &&
-    skeletons.get(key)?.version !== built()
-  ) {
-    skeletons.set(key, { html: shaped, version: built() });
-    save(key, shaped);
-  }
-}
-
-export function capture(
-  name: string,
-  element: Element,
-  bytes: number | null = null,
-) {
-  read();
-  const key = sized(name, bytes);
-  if (skeletons.get(key)?.version === built()) {
-    return nothing;
-  }
-  let wait = RETRY;
-  let cancel = nothing;
-  const attempt = () => {
-    if (element.querySelector(BUSY) != null) {
-      const timer = setTimeout(() => {
-        cancel = idle(attempt);
-      }, wait);
-      wait = Math.min(wait * 2, RETRY_LIMIT);
-      cancel = () => {
-        clearTimeout(timer);
-      };
-      return;
-    }
-    void quietly(learnFrom(key, element));
-  };
-  cancel = idle(attempt);
-  return () => {
-    cancel();
-  };
-}
-
-/**
- * An attachment that records an element's shape as the skeleton for `name`, for
- * content you render yourself without an island.
- *
- * @param name The skeleton's name.
- * @returns The attachment, for `{@attach learn("name")}`.
- */
-export function learn(name: string): Attachment {
-  return (element: Element) => capture(name, element);
 }
 
 function observerOf(margin: string) {
@@ -1406,5 +1182,3 @@ export function keepFields(element: Element) {
     }
   };
 }
-
-export { boxes, heightOf } from "./fit.js";

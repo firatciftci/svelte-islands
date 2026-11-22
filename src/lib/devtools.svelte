@@ -12,9 +12,9 @@
   import { onMount } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import type { Observation } from "./observe.js";
+  import { boxes } from "./fit.js";
   import { observe } from "./observe.js";
   import { Part } from "./part.js";
-  import { boxes } from "./runtime.js";
 
   const {
     shift = 16,

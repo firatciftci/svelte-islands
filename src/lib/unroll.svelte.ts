@@ -1,7 +1,8 @@
 import type { Attachment } from "svelte/attachments";
 import { flushSync } from "svelte";
 import { quietly } from "./part.js";
-import { shaper, whenWanted } from "./runtime.js";
+import { whenWanted } from "./runtime.js";
+import { shaper } from "./skeletons.js";
 
 const BUDGET = 8;
 

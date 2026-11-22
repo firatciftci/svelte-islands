@@ -59,7 +59,7 @@ async function learned(
   expect(before).not.toBeNull();
   heights.set(target, content);
   if (before != null) {
-    await fit.learnFit("cart", target, before);
+    await fit.learnFit("cart", null, target, before);
   }
 }
 
@@ -209,7 +209,7 @@ describe("fitting a skeleton", () => {
       "<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr></tbody></table>",
     );
     stack(target.querySelectorAll("tr"), [40, 41, 52]);
-    await fit.learnFit("rows", target, {
+    await fit.learnFit("rows", null, target, {
       height: 0,
       pad: 0,
       width: 10,
@@ -252,7 +252,7 @@ describe("a table seen for the first time", () => {
       "<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>",
     );
     stack(target.querySelectorAll("tr"), [48]);
-    await fit.learnFit("rows", target, {
+    await fit.learnFit("rows", null, target, {
       height: 0,
       pad: 0,
       width: 10,
@@ -309,7 +309,7 @@ describe("learning a table", () => {
     stack(target.querySelectorAll("tr"), [40]);
     heights.set(target, 440 + 12);
     if (before != null) {
-      await fit.learnFit("rows", target, before);
+      await fit.learnFit("rows", null, target, before);
     }
     const next = island(
       '<table><tbody><tr><td></td></tr><tr class="island-rest" style="--island-rest:10"><td></td></tr></tbody></table>',
@@ -332,7 +332,7 @@ describe("a row height the app sets", () => {
       "<table><tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>",
     );
     stack(target.querySelectorAll("tr"), [40]);
-    await fit.learnFit("rows", target, {
+    await fit.learnFit("rows", null, target, {
       height: 0,
       pad: 0,
       width: 10,
@@ -352,51 +352,5 @@ describe("a row height the app sets", () => {
         ? ""
         : getComputedStyle(rest).getPropertyValue("--island-item"),
     ).toBe("0px");
-  });
-});
-
-describe("isCurrent", () => {
-  function sheet(css: string) {
-    const style = document.createElement("style");
-    style.textContent = css;
-    document.head.append(style);
-  }
-
-  it("keeps a skeleton without scoped classes", async () => {
-    const fit = await fresh();
-    expect(fit.isCurrent('<div class="card"><p></p></div>')).toBe(true);
-  });
-
-  it("keeps a skeleton whose scoped styles are on the page", async () => {
-    const fit = await fresh();
-    sheet(".card.svelte-1abc2de { padding: 1rem }");
-    sheet("@media (width > 40rem) { .row.svelte-9zz8yy { display: flex } }");
-    expect(
-      fit.isCurrent(
-        '<div class="card svelte-1abc2de"><p class="row svelte-9zz8yy"></p></div>',
-      ),
-    ).toBe(true);
-  });
-
-  it("drops a skeleton whose scoped styles changed", async () => {
-    const fit = await fresh();
-    sheet(".card.svelte-1abc2de { padding: 1rem }");
-    expect(fit.isCurrent('<div class="card svelte-0ld0ne"></div>')).toBe(false);
-  });
-
-  it("sees styles that load later", async () => {
-    const fit = await fresh();
-    expect(fit.isCurrent('<div class="svelte-1ate1y"></div>')).toBe(false);
-    sheet(".svelte-1ate1y { color: red }");
-    expect(fit.isCurrent('<div class="svelte-1ate1y"></div>')).toBe(true);
-  });
-
-  it("sees one route's styles swapped for another's", async () => {
-    const fit = await fresh();
-    sheet(".a.svelte-r0utea {}");
-    expect(fit.isCurrent('<div class="svelte-r0uteb"></div>')).toBe(false);
-    document.head.replaceChildren();
-    sheet(".b.svelte-r0uteb {}");
-    expect(fit.isCurrent('<div class="svelte-r0uteb"></div>')).toBe(true);
   });
 });

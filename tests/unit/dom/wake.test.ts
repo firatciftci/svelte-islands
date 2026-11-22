@@ -28,6 +28,10 @@ const fake = vi.hoisted(() => ({
   release: () => {},
 }));
 
+vi.mock("#lib/skeletons.js", () => ({ capture: () => () => {} }));
+
+vi.mock("#lib/idle.js", () => ({ idle: () => () => {} }));
+
 vi.mock("#lib/runtime.js", () => {
   class Gone extends Error {}
   const value = async (part: { name: string }) => {
@@ -69,10 +73,8 @@ vi.mock("#lib/runtime.js", () => {
       },
       stop: nothing,
     }),
-    capture: () => nothing,
     keepFields: () => null,
     whenWanted: () => nothing,
-    idle: () => nothing,
     prefetch: nothing,
     onIntent: () => nothing,
     partsOf: () => [],

@@ -24,9 +24,7 @@
   import { scope as serverScope } from "./part.js";
   import {
     boot,
-    capture,
     claim,
-    fallback,
     freshOf,
     Gone,
     isFirstGone,
@@ -35,12 +33,11 @@
     partsOf,
     peek,
     schedule,
-    skeletonOf,
     strategiesOf,
     watch,
     whenWanted,
   } from "./runtime.js";
-  import { sized } from "./sizes.js";
+  import { capture, shellOf } from "./skeletons.js";
   import {
     awaken,
     codeOf,
@@ -143,7 +140,7 @@
       ) {
         return null;
       }
-      const found = claim(origin, first);
+      const found = claim(origin, first, reserve);
       return found == null ? null : { ...found, html: " " };
     }
     return server.adopt({
@@ -387,11 +384,11 @@
       class="island-shell"
       aria-hidden="true"
       {@attach (shell: HTMLElement) => {
-        fitShell(shell, sized(key, part.bytes));
+        fitShell(shell, key, part.bytes);
       }}
     >
       <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-      {@html skeletonOf(key, part.bytes) ?? fallback(part.bytes, reserve)}
+      {@html shellOf(key, part.bytes, reserve)}
     </div>
   {/if}
 {/snippet}

@@ -171,7 +171,7 @@ describe("streamed islands", () => {
       await respond(() => (html = island("slow", value)), { store })
     ).text();
     expect(html).toContain(
-      '<div class="island-shell" data-island-older aria-hidden="true"><p class="svelte-0ld0ne"></p></div>',
+      '<div class="island-shell" data-island-borrowed aria-hidden="true"><p class="svelte-0ld0ne"></p></div>',
     );
   });
 

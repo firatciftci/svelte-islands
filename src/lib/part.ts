@@ -157,7 +157,7 @@ export type Island = Omit<Shell, "state" | "file" | "needs" | "module"> & {
   body: Snippet<[never]>;
 };
 
-export type Learned = { html: string; isOlder: boolean };
+export type Learned = { html: string; isBorrowed: boolean };
 
 export type Adopted = Pick<Shell, "state" | "file" | "needs"> & {
   isBusy: boolean;

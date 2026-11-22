@@ -42,6 +42,14 @@ describe("nearest", () => {
     expect(nearest(lookup(["cart"]), "cart", null)).toBe("cart");
   });
 
+  it("finds a sized entry for a lookup without a size, so every name is shared", () => {
+    const get = lookup([sized("cart", 100), sized("cart", 1500)]);
+    expect(nearest(get, "cart", null)).toBe(sized("cart", 1500));
+    expect(nearest(lookup(["cart", sized("cart", 1500)]), "cart", null)).toBe(
+      "cart",
+    );
+  });
+
   it("never mixes up two keys", () => {
     expect(nearest(lookup([sized("menu", 4096)]), "cart", 4096)).toBe(
       undefined,

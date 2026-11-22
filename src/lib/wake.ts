@@ -4,15 +4,13 @@ import type { Before } from "./fit.js";
 import type { Fresh, Part, Strategy } from "./part.js";
 import type { Options } from "./runtime.js";
 import { coded } from "./errors.js";
-import { learnFit, measureShell } from "./fit.js";
+import { heightOf, learnFit, measureShell } from "./fit.js";
 import Frame from "./frame.svelte";
+import { idle } from "./idle.js";
 import { emit, isObserved, worked } from "./observe.js";
 import { quietly } from "./part.js";
 import {
-  capture,
   Gone,
-  heightOf,
-  idle,
   intercept,
   isFirstGone,
   isPrefetched,
@@ -32,7 +30,7 @@ import {
   watch,
   whenWanted,
 } from "./runtime.js";
-import { sized } from "./sizes.js";
+import { capture } from "./skeletons.js";
 
 export type Body = Snippet<[never, never]>;
 
@@ -138,7 +136,7 @@ export function measurer(part: Part, key: string) {
     },
     revealed: (target: HTMLElement) => {
       if (shell != null) {
-        void learnFit(sized(key, part.bytes), target, shell);
+        void learnFit(key, part.bytes, target, shell);
       }
       if (before != null && isObserved()) {
         emit({

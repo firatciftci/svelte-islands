@@ -1,6 +1,6 @@
 const SEPARATOR = "\u{1F}";
-
 const REACH = 40;
+const TYPICAL = 10;
 
 function sizeOf(bytes: number) {
   return bytes > 1 ? Math.floor(Math.log2(bytes)) : 0;
@@ -15,19 +15,14 @@ export function nearest<T>(
   key: string,
   bytes: number | null,
 ): T | undefined {
-  if (bytes == null) {
-    return get(key);
-  }
-  const size = sizeOf(bytes);
-  for (let step = 0; step <= REACH; step++) {
-    const found =
+  const size = bytes == null ? TYPICAL : sizeOf(bytes);
+  let found = bytes == null ? get(key) : undefined;
+  for (let step = 0; found === undefined && step <= REACH; step++) {
+    found =
       get(`${key}${SEPARATOR}${String(size - step)}`) ??
       (step === 0
         ? undefined
         : get(`${key}${SEPARATOR}${String(size + step)}`));
-    if (found !== undefined) {
-      return found;
-    }
   }
-  return get(key);
+  return found ?? get(key);
 }

@@ -1,6 +1,7 @@
+import { sized } from "./sizes.js";
+
 export const FITS = "svelte-islands:fits";
 const BUCKET = 64;
-const SCOPED = /\bsvelte-[a-z\d]{4,}\b/gu;
 
 type Fit = { pads: Array<[width: number, pad: number]>; item: number | null };
 
@@ -23,7 +24,6 @@ export type Before = {
 
 export const fits = new Map<string, Fit>();
 const queued = new Map<HTMLElement, string>();
-const sheetClasses = new WeakMap<CSSStyleSheet, Set<string>>();
 const state = { isRead: false, frame: 0 };
 
 export function boxes(element: Element): Array<Element> {
@@ -172,7 +172,11 @@ function flush() {
   }
 }
 
-export function fitShell(shell: HTMLElement, key: string) {
+export function fitShell(
+  shell: HTMLElement,
+  name: string,
+  bytes: number | null = null,
+) {
   if (
     shell.dataset.islandPad != null ||
     shell.querySelector(":scope > .island-fallback") != null
@@ -180,6 +184,7 @@ export function fitShell(shell: HTMLElement, key: string) {
     return;
   }
   readFits();
+  const key = sized(name, bytes);
   if (!fits.has(key) && shell.querySelector(".island-rest") == null) {
     return;
   }
@@ -210,57 +215,14 @@ export function measureShell(target: Element): Before | null {
   };
 }
 
-export async function learnFit(key: string, target: Element, before: Before) {
+export async function learnFit(
+  name: string,
+  bytes: number | null,
+  target: Element,
+  before: Before,
+) {
   try {
     const { learn } = await import("./fit-learn.js");
-    learn(key, target, before);
+    learn(sized(name, bytes), target, before);
   } catch {}
-}
-
-function isIterable(value: unknown): value is Iterable<unknown> {
-  return (
-    typeof value === "object" &&
-    value != null &&
-    typeof Reflect.get(value, Symbol.iterator) === "function"
-  );
-}
-
-function rulesOf(sheet: unknown): Iterable<unknown> {
-  try {
-    const rules: unknown = Reflect.get(new Object(sheet), "cssRules");
-    return isIterable(rules) ? rules : [];
-  } catch {
-    return [];
-  }
-}
-
-function collect(rules: Iterable<unknown>, into: Set<string>) {
-  for (const rule of rules) {
-    if (rule instanceof CSSStyleRule) {
-      for (const found of rule.selectorText.matchAll(SCOPED)) {
-        into.add(found[0]);
-      }
-    }
-    collect(rulesOf(Reflect.get(new Object(rule), "styleSheet")), into);
-    collect(rulesOf(rule), into);
-  }
-}
-
-function classesOf(sheet: CSSStyleSheet) {
-  let found = sheetClasses.get(sheet);
-  if (found == null) {
-    found = new Set();
-    collect(rulesOf(sheet), found);
-    sheetClasses.set(sheet, found);
-  }
-  return found;
-}
-
-export function isCurrent(html: string) {
-  const used = html.match(SCOPED);
-  if (used == null) {
-    return true;
-  }
-  const sheets = [...document.styleSheets].map((sheet) => classesOf(sheet));
-  return used.every((name) => sheets.some((found) => found.has(name)));
 }

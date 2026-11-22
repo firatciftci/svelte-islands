@@ -41,15 +41,10 @@ import {
   usePacker,
 } from "./part.js";
 import { deadline, gate, REBUILD_DEFAULTS, rebuilds } from "./rebuild.js";
-import {
-  fallback,
-  needsOf,
-  reading,
-  STREAMED,
-  trackReadsWith,
-} from "./runtime.js";
+import { needsOf, reading, STREAMED, trackReadsWith } from "./runtime.js";
 import { nearest, sized } from "./sizes.js";
 import { outline, skeletonize } from "./skeleton.js";
+import { fallback } from "./skeletons.js";
 import { startTracing, traced, tracedAsync } from "./trace.js";
 
 class Packed {
@@ -367,10 +362,10 @@ function stored(known: Map<string, Exemplar>) {
   );
 }
 
-function learned(found: Exemplar | undefined): Learned | null {
+function learned(found: Exemplar | undefined, isOwn: boolean): Learned | null {
   return found == null
     ? null
-    : { html: found.html, isOlder: found.version !== version };
+    : { html: found.html, isBorrowed: !isOwn || found.version !== version };
 }
 
 function examplesOf(name: string) {
@@ -467,11 +462,16 @@ function learn(
   const own = sized(key, bytes);
   const found = known.get(own);
   if (found?.version === version && Date.now() - found.at < RELEARN) {
-    return learned(found);
+    return learned(found, true);
   }
   const shaped = attempt(html);
   if (shaped == null || shaped === "") {
-    return learned(found ?? nearest((near) => known.get(near), key, bytes));
+    return found == null
+      ? learned(
+          nearest((near) => known.get(near), key, bytes),
+          false,
+        )
+      : learned(found, true);
   }
   const isNew = known.size === 0;
   known.delete(own);
@@ -483,7 +483,7 @@ function learn(
   if (isNew) {
     void quietly(index());
   }
-  return { html: shaped, isOlder: false };
+  return { html: shaped, isBorrowed: false };
 }
 
 async function recall(name: string) {
@@ -780,7 +780,7 @@ function shellHtml(
   bytes: number,
   reserve: string | null = null,
 ) {
-  return `<div class="island-shell"${skeleton?.isOlder === true ? " data-island-older" : ""} aria-hidden="true">${skeleton?.html ?? fallback(bytes, reserve ?? undefined)}</div>`;
+  return `<div class="island-shell"${skeleton?.isBorrowed === true ? " data-island-borrowed" : ""} aria-hidden="true">${skeleton?.html ?? fallback(bytes, reserve ?? undefined)}</div>`;
 }
 
 function attribute(name: string, value: string | number | null) {
@@ -1175,7 +1175,12 @@ provide(() => {
     },
     shape: (name) => {
       void recall(name);
-      return learned(exemplars.get(name)?.get(name));
+      const known = exemplars.get(name);
+      const found =
+        known == null
+          ? undefined
+          : nearest((near) => known.get(near), name, null);
+      return learned(found, found != null && found === known?.get(name));
     },
     adopt: (island) => adopt(event, scope, island),
   };

@@ -6,7 +6,11 @@ const SAVED = "svelte-islands:skeletons";
 
 async function fresh() {
   vi.resetModules();
-  return import("#lib/runtime.js");
+  const [runtime, store] = await Promise.all([
+    import("#lib/runtime.js"),
+    import("#lib/skeletons.js"),
+  ]);
+  return { ...runtime, ...store };
 }
 
 function store(entries: Record<string, unknown>) {
@@ -19,8 +23,8 @@ function sheet(css: string) {
   document.head.append(style);
 }
 
-function island(hash: string, shell: string, isOlder = false) {
-  document.body.innerHTML = `<div data-island="${hash}" data-island-state="client"><div class="island-shell"${isOlder ? " data-island-older" : ""}>${shell}</div></div>`;
+function island(hash: string, shell: string, isBorrowed = false) {
+  document.body.innerHTML = `<div data-island="${hash}" data-island-state="client"><div class="island-shell"${isBorrowed ? " data-island-borrowed" : ""}>${shell}</div></div>`;
   return document.querySelector<HTMLElement>(".island-shell");
 }
 
@@ -41,8 +45,17 @@ describe("skeletonOf", () => {
     const { skeletonOf } = await fresh();
     expect(skeletonOf("cart", 1500)).toBe('<p class="list"></p>');
     expect(skeletonOf("cart", 6000)).toBe('<p class="list"></p>');
-    expect(skeletonOf("cart")).toBeNull();
     expect(skeletonOf("menu", 1500)).toBeNull();
+  });
+
+  it("shares a name between islands and regions without a size, both ways", async () => {
+    store({ [sized("cart", 1500)]: ['<p class="island"></p>', "test"] });
+    const { skeletonOf } = await fresh();
+    expect(skeletonOf("cart")).toBe('<p class="island"></p>');
+    store({ cart: ['<p class="region"></p>', "test"] });
+    expect((await fresh()).skeletonOf("cart", 1500)).toBe(
+      '<p class="region"></p>',
+    );
   });
 
   it("prefers the skeleton of a part about as big", async () => {
@@ -147,7 +160,32 @@ describe("claiming a server skeleton", () => {
     const { claim } = await fresh();
     claim(part, "cart");
     expect(shell?.getHTML()).toBe('<p class="list"></p>');
-    expect(shell?.hasAttribute("data-island-older")).toBe(false);
+    expect(shell?.hasAttribute("data-island-borrowed")).toBe(false);
+  });
+
+  it("keeps the room it reserves when an older skeleton can't be used", async () => {
+    const shell = island(part.hash, '<p class="svelte-0ld0ne"></p>', true);
+    const { claim } = await fresh();
+    claim(part, "cart", "12rem");
+    expect(shell?.getHTML()).toContain("block-size:12rem");
+  });
+
+  it("shows a borrowed skeleton without taking it as its own", async () => {
+    island(part.hash, '<p class="list"></p>', true);
+    const { claim, skeletonOf } = await fresh();
+    claim(part, "cart");
+    expect(skeletonOf("cart", 1500)).toBeNull();
+  });
+
+  it("swaps the server's placeholder for a skeleton this browser learned", async () => {
+    store({ [sized("cart", 1500)]: ['<p class="list"></p>', "test"] });
+    const shell = island(
+      part.hash,
+      '<div class="island-fallback"><span class="island-bone"></span></div>',
+    );
+    const { claim } = await fresh();
+    claim(part, "cart");
+    expect(shell?.getHTML()).toBe('<p class="list"></p>');
   });
 
   it("shows placeholder bars when no skeleton fits", async () => {
@@ -167,6 +205,55 @@ describe("claiming a server skeleton", () => {
     const { claim } = await fresh();
     claim(part, "cart");
     expect(shell?.getHTML()).toBe('<p class="list svelte-1abc2de"></p>');
+  });
+});
+
+describe("an older skeleton's styles", () => {
+  function shellWith(html: string) {
+    document.body.innerHTML = `<div class="island-shell" data-island-borrowed>${html}</div>`;
+    return document.querySelector<HTMLElement>(".island-shell");
+  }
+
+  async function kept(html: string) {
+    const { settleShell } = await import("#lib/skeletons.js");
+    const shell = shellWith(html);
+    if (shell != null) {
+      settleShell(shell, "card", null);
+    }
+    return shell?.getHTML() === html;
+  }
+
+  it("aren't needed without scoped classes", async () => {
+    vi.resetModules();
+    expect(await kept('<div class="card"><p></p></div>')).toBe(true);
+  });
+
+  it("are found in nested rules", async () => {
+    vi.resetModules();
+    sheet(".card.svelte-1abc2de { padding: 1rem }");
+    sheet("@media (width > 40rem) { .row.svelte-9zz8yy { display: flex } }");
+    expect(
+      await kept(
+        '<div class="card svelte-1abc2de"><p class="row svelte-9zz8yy"></p></div>',
+      ),
+    ).toBe(true);
+    expect(await kept('<div class="card svelte-0ld0ne"></div>')).toBe(false);
+  });
+
+  it("are seen when they load later", async () => {
+    vi.resetModules();
+    expect(await kept('<div class="svelte-1ate1y"></div>')).toBe(false);
+    sheet(".svelte-1ate1y { color: red }");
+    expect(await kept('<div class="svelte-1ate1y"></div>')).toBe(true);
+  });
+
+  it("are seen when one route's styles are swapped for another's", async () => {
+    vi.resetModules();
+    sheet(".a.svelte-r0utea {}");
+    expect(await kept('<div class="svelte-r0uteb"></div>')).toBe(false);
+    document.head.replaceChildren();
+    sheet(".b.svelte-r0uteb {}");
+    expect(await kept('<div class="svelte-r0uteb"></div>')).toBe(true);
   });
 });
 

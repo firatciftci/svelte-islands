@@ -1,5 +1,4 @@
 export {
-  learn,
   load,
   loadNow,
   peek,
@@ -7,4 +6,5 @@ export {
   type Want,
   whenWanted,
 } from "./runtime.js";
+export { learn } from "./skeletons.js";
 export { unroll } from "./unroll.svelte.js";
