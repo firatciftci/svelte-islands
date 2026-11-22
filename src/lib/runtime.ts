@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import { on } from "svelte/events";
 import type { Fresh, Strategy } from "./part.js";
+import type { Handoff } from "./wire.js";
 import { arrivals } from "./arrivals.svelte.js";
 import { coded } from "./errors.js";
 import { boxes } from "./fit.js";
@@ -8,6 +9,7 @@ import { idle } from "./idle.js";
 import { emit, isObserved } from "./observe.js";
 import { deserialize, onArrival, Part, quietly, settings } from "./part.js";
 import { fetchShapes, settleShell } from "./skeletons.js";
+import { HANDOFF } from "./wire.js";
 
 const BUDGET = 64 * 1024 ** 2;
 const MARGIN = "320px";
@@ -206,16 +208,9 @@ async function persist<T>(run: () => Promise<T>) {
 }
 
 function shared() {
-  const scope: typeof globalThis & {
-    __svelteIslands?: {
-      isClaiming?: boolean;
-      early?: Map<string, Promise<string | null>>;
-      arrived?: Map<string, string | null>;
-      streamed?: Map<string, (html: string | null) => void>;
-    };
-  } = globalThis;
-  scope.__svelteIslands ??= {};
-  return scope.__svelteIslands;
+  const scope: typeof globalThis & Partial<Record<typeof HANDOFF, Handoff>> =
+    globalThis;
+  return (scope[HANDOFF] ??= {});
 }
 
 type Batch = { found: Promise<Array<Fresh>>; taken: Map<string, number> };

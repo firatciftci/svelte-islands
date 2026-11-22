@@ -22,6 +22,7 @@ import { coded } from "./errors.js";
 import { digest, extract } from "./extract.js";
 import { csrRoutes } from "./routes.js";
 import { adoptStatics, componentImports, staticFacts } from "./statics.js";
+import { CSR_GLOBAL } from "./wire.js";
 
 const ISLAND = /[/\\]__(?:island|script)-[\w-]{10}-[^/\\]+\.svelte$/u;
 const BOOT = "virtual:svelte-islands/boot";
@@ -30,7 +31,6 @@ const ALIAS = "virtual:svelte-islands/island/";
 const ALIAS_ID = "\0svelte-islands:island:";
 const SCRIPT = "virtual:svelte-islands/script/";
 const SCRIPT_ID = "\0svelte-islands:script:";
-const SENTINEL = "__svelte_islands_boot__";
 const ROUTE_FILE = /[/\\]\+(?:page|layout)[^/\\]*$/u;
 const SERVER = "virtual:svelte-islands/server";
 const SERVER_ID = "\0svelte-islands:server";
@@ -43,6 +43,8 @@ const GENERATED_CLIENT =
 const KIT_LAYOUT =
   /[/\\]@sveltejs[/\\]kit[/\\]src[/\\]runtime[/\\]components[/\\]layout\.svelte$/u;
 const EXTENSIONS = [".ts", ".js"];
+const SENTINEL = "__svelte_islands_boot__";
+const CSR_DEFINE = "__SVELTE_ISLANDS_CSR__";
 const STATIC = "virtual:svelte-islands/static";
 const ROUTE_COMPONENT = /[/\\]\+(?:page|layout|error)(?:@[^/\\]*)?\.svelte$/u;
 const COMPONENT_IMPORT = /\.svelte["']/u;
@@ -56,7 +58,7 @@ function isRunnable(environment: Environment): environment is DevEnvironment {
   return "transformRequest" in environment;
 }
 
-function withBoot(
+export function withBoot(
   code: string,
   files: ReadonlyArray<string>,
   scripts: Record<string, ReadonlyArray<string>> = {},
@@ -570,7 +572,7 @@ export function islands({
   }
 
   const refresh = () => {
-    Object.assign(globalThis, { __svelteIslandsCsr: csrRoutes(kit.routes) });
+    Object.assign(globalThis, { [CSR_GLOBAL]: csrRoutes(kit.routes) });
   };
 
   return [
@@ -861,10 +863,10 @@ export function islands({
       name: "svelte-islands:routes",
       apply: "build",
       transform: {
-        filter: { code: "__SVELTE_ISLANDS_CSR__" },
+        filter: { code: CSR_DEFINE },
         handler(code: string) {
           const routes = `(${JSON.stringify(csrRoutes(kit.routes))})`;
-          return code.replaceAll("__SVELTE_ISLANDS_CSR__", () => routes);
+          return code.replaceAll(CSR_DEFINE, () => routes);
         },
       },
     },

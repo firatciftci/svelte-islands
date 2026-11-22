@@ -39,21 +39,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("skeletonOf", () => {
+describe("shellOf", () => {
   it("finds a saved skeleton in the part's size bucket, or the nearest one", async () => {
     store({ [sized("cart", 1500)]: ['<p class="list"></p>', "test"] });
-    const { skeletonOf } = await fresh();
-    expect(skeletonOf("cart", 1500)).toBe('<p class="list"></p>');
-    expect(skeletonOf("cart", 6000)).toBe('<p class="list"></p>');
-    expect(skeletonOf("menu", 1500)).toBeNull();
+    const { shellOf } = await fresh();
+    expect(shellOf("cart", 1500)).toBe('<p class="list"></p>');
+    expect(shellOf("cart", 6000)).toBe('<p class="list"></p>');
+    expect(shellOf("menu", 1500)).toContain("island-fallback");
   });
 
   it("shares a name between islands and regions without a size, both ways", async () => {
     store({ [sized("cart", 1500)]: ['<p class="island"></p>', "test"] });
-    const { skeletonOf } = await fresh();
-    expect(skeletonOf("cart")).toBe('<p class="island"></p>');
+    const { shellOf } = await fresh();
+    expect(shellOf("cart", null)).toBe('<p class="island"></p>');
     store({ cart: ['<p class="region"></p>', "test"] });
-    expect((await fresh()).skeletonOf("cart", 1500)).toBe(
+    expect((await fresh()).shellOf("cart", 1500)).toBe(
       '<p class="region"></p>',
     );
   });
@@ -63,9 +63,9 @@ describe("skeletonOf", () => {
       [sized("cart", 300)]: ["<p>small</p>", "test"],
       [sized("cart", 40_000)]: ["<p>big</p>", "test"],
     });
-    const { skeletonOf } = await fresh();
-    expect(skeletonOf("cart", 50_000)).toBe("<p>big</p>");
-    expect(skeletonOf("cart", 200)).toBe("<p>small</p>");
+    const { shellOf } = await fresh();
+    expect(shellOf("cart", 50_000)).toBe("<p>big</p>");
+    expect(shellOf("cart", 200)).toBe("<p>small</p>");
   });
 
   it("keeps a skeleton from an older build while its styles are still on the page", async () => {
@@ -73,10 +73,8 @@ describe("skeletonOf", () => {
     store({
       [sized("cart", 1500)]: ['<p class="list svelte-1abc2de"></p>', "old"],
     });
-    const { skeletonOf } = await fresh();
-    expect(skeletonOf("cart", 1500)).toBe(
-      '<p class="list svelte-1abc2de"></p>',
-    );
+    const { shellOf } = await fresh();
+    expect(shellOf("cart", 1500)).toBe('<p class="list svelte-1abc2de"></p>');
   });
 
   it("drops a skeleton from an older build whose styles changed", async () => {
@@ -84,14 +82,14 @@ describe("skeletonOf", () => {
     store({
       [sized("cart", 1500)]: ['<p class="list svelte-0ld0ne"></p>', "old"],
     });
-    const { skeletonOf } = await fresh();
-    expect(skeletonOf("cart", 1500)).toBeNull();
+    const { shellOf } = await fresh();
+    expect(shellOf("cart", 1500)).toContain("island-fallback");
   });
 
   it("trusts a skeleton from this build without checking", async () => {
     store({ [sized("cart", 1500)]: ['<p class="svelte-n0tyet"></p>', "test"] });
-    const { skeletonOf } = await fresh();
-    expect(skeletonOf("cart", 1500)).toBe('<p class="svelte-n0tyet"></p>');
+    const { shellOf } = await fresh();
+    expect(shellOf("cart", 1500)).toBe('<p class="svelte-n0tyet"></p>');
   });
 
   it("ignores entries it can't read", async () => {
@@ -100,12 +98,12 @@ describe("skeletonOf", () => {
       menu: [1, 2],
       [sized("tabs", 10)]: ["<p></p>"],
     });
-    const { skeletonOf } = await fresh();
-    expect(skeletonOf("cart")).toBeNull();
-    expect(skeletonOf("menu")).toBeNull();
-    expect(skeletonOf("tabs", 10)).toBeNull();
+    const { shellOf } = await fresh();
+    expect(shellOf("cart", null)).toContain("island-fallback");
+    expect(shellOf("menu", null)).toContain("island-fallback");
+    expect(shellOf("tabs", 10)).toContain("island-fallback");
     localStorage.setItem(SAVED, "{broken");
-    expect((await fresh()).skeletonOf("cart")).toBeNull();
+    expect((await fresh()).shellOf("cart", null)).toContain("island-fallback");
   });
 });
 
@@ -129,13 +127,13 @@ describe("skeletons from the server", () => {
         }),
       ),
     );
-    const { boot, skeletonOf } = await fresh();
+    const { boot, shellOf } = await fresh();
     boot();
     await vi.waitFor(() => {
-      expect(skeletonOf("tabs", 10)).not.toBeNull();
+      expect(shellOf("tabs", 10)).not.toContain("island-fallback");
     });
-    expect(skeletonOf("cart", 10)).toBeNull();
-    expect(skeletonOf("menu", 10)).toBe('<p class="a svelte-1abc2de"></p>');
+    expect(shellOf("cart", 10)).toContain("island-fallback");
+    expect(shellOf("menu", 10)).toBe('<p class="a svelte-1abc2de"></p>');
   });
 });
 
@@ -149,9 +147,9 @@ describe("claiming a server skeleton", () => {
 
   it("learns the skeleton the server sent", async () => {
     island(part.hash, '<p class="list"></p>');
-    const { claim, skeletonOf } = await fresh();
+    const { claim, shellOf } = await fresh();
     expect(claim(part, "cart")).not.toBeNull();
-    expect(skeletonOf("cart", 1500)).toBe('<p class="list"></p>');
+    expect(shellOf("cart", 1500)).toBe('<p class="list"></p>');
   });
 
   it("swaps an older skeleton whose styles changed for one that fits", async () => {
@@ -172,9 +170,9 @@ describe("claiming a server skeleton", () => {
 
   it("shows a borrowed skeleton without taking it as its own", async () => {
     island(part.hash, '<p class="list"></p>', true);
-    const { claim, skeletonOf } = await fresh();
+    const { claim, shellOf } = await fresh();
     claim(part, "cart");
-    expect(skeletonOf("cart", 1500)).toBeNull();
+    expect(shellOf("cart", 1500)).toContain("island-fallback");
   });
 
   it("swaps the server's placeholder for a skeleton this browser learned", async () => {

@@ -1,9 +1,10 @@
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
-import type { Shell } from "./part.js";
+import type { SentIsland } from "./wire.js";
 import { measure } from "./budget.js";
 import { deserialize } from "./part.js";
+import { PAYLOAD_ID } from "./wire.js";
 
 const USAGE = `Usage: svelte-islands inspect <url> [--json] [--prefix <path>]
 
@@ -23,8 +24,10 @@ and 2 when the command is wrong.
 
 const ISLAND = /<(?:div|tbody)\b([^>]*\sdata-island="[^"]+"[^>]*)>/gu;
 const ATTRIBUTE = /([\w-]+)="([^"]*)"/gu;
-const PAYLOAD =
-  /<script type="application\/json" id="svelte-islands">(.*?)<\/script>/su;
+const PAYLOAD = new RegExp(
+  `<script type="application/json" id="${PAYLOAD_ID}">(.*?)</script>`,
+  "su",
+);
 const NATIVE = /__sveltekit_\w+\s*=\s*\{/u;
 const RULES = /<script type="speculationrules"[^>]*>(.*?)<\/script>/su;
 const SCRIPT_LINK =
@@ -40,11 +43,6 @@ const ENTITIES: Record<string, string> = {
 
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 type Output = { out: (line: string) => void; err: (line: string) => void };
-type Sent = Omit<Shell, "scope" | "context"> & {
-  scope: { names: Array<string>; own: Record<string, unknown> } | null;
-  context: Array<[isSymbol: boolean, name: string, value: unknown]>;
-};
-
 export type Inspected = {
   url: string;
   html: { raw: number; gzip: number; inline: number };
@@ -98,7 +96,8 @@ function sentOf(html: string) {
     return [];
   }
   try {
-    return (deserialize(decoded(text)) as { islands: Array<Sent> }).islands;
+    return (deserialize(decoded(text)) as { islands: Array<SentIsland> })
+      .islands;
   } catch {
     return [];
   }
@@ -171,7 +170,7 @@ type Size = Island["part"];
 
 function islandOf(
   attributes: Map<string, string>,
-  queued: Map<string, Array<Sent>>,
+  queued: Map<string, Array<SentIsland>>,
 ): Omit<Island, "part"> {
   const hash = attributes.get("data-island") ?? "";
   const module = attributes.get("data-island-module") ?? null;
@@ -217,7 +216,7 @@ export async function inspect(
   const body = new Uint8Array(await response.arrayBuffer());
   const html = new TextDecoder().decode(body);
   const sent = sentOf(html);
-  const queued = new Map<string, Array<Sent>>();
+  const queued = new Map<string, Array<SentIsland>>();
   for (const island of sent) {
     const list = queued.get(island.part.hash) ?? [];
     list.push(island);

@@ -1,15 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { STREAM } from "#lib/inline.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Handoff } from "#lib/wire.js";
+import { STREAM, SWAP } from "#lib/inline.js";
 import { streamedNow, streamedOf } from "#lib/runtime.js";
 
-type Shared = {
-  isClaiming?: boolean;
-  arrived?: Map<string, string | null>;
-  streamed?: Map<string, (html: string | null) => void>;
-};
-
 const scope = globalThis as typeof globalThis & {
-  __svelteIslands?: Shared;
+  __svelteIslands?: Handoff;
   __svelteIslandsStream?: (id: string) => void;
 };
 
@@ -111,5 +106,60 @@ describe("reading streamed HTML without the script", () => {
 
   it("gives up once the page has finished loading without it", async () => {
     await expect(streamedOf("~missing")).rejects.toThrow("streamed island");
+  });
+});
+
+describe("the early deferred island script", () => {
+  function swapEarly(files: Array<string>) {
+    // eslint-disable-next-line ts/no-implied-eval, no-new-func
+    const make = new Function(`return ${SWAP}`) as () => (
+      prefix: string,
+      files: Array<string>,
+    ) => void;
+    make()("/_parts/", files);
+    return scope.__svelteIslands?.early;
+  }
+
+  beforeEach(() => {
+    scope.__svelteIslands = {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<p>early</p>")),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it("swaps the HTML into place before the page's code arrives", async () => {
+    const target = page("a.html");
+    const early = swapEarly(["a.html"]);
+    await expect(early?.get("a.html")).resolves.toBe("<p>early</p>");
+    expect(target.outerHTML).toBe(
+      '<div class="island" data-island="h" data-island-state="static" data-island-file="a.html"><p>early</p></div>',
+    );
+    expect(early?.has("a.html")).toBe(false);
+  });
+
+  it("leaves the DOM to the page once it's hydrating, and keeps the HTML for it", async () => {
+    const target = page("a.html");
+    scope.__svelteIslands = { isClaiming: true };
+    const early = swapEarly(["a.html"]);
+    await expect(early?.get("a.html")).resolves.toBe("<p>early</p>");
+    expect(target.dataset.islandState).toBe("deferred");
+    expect(early?.has("a.html")).toBe(true);
+  });
+
+  it("gives up quietly when the HTML can't be fetched", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 404 })),
+    );
+    const target = page("a.html");
+    const early = swapEarly(["a.html"]);
+    await expect(early?.get("a.html")).resolves.toBeNull();
+    expect(target.dataset.islandState).toBe("deferred");
   });
 });

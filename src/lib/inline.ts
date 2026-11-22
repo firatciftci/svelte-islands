@@ -1,5 +1,7 @@
+import { HANDOFF, STREAM_CALL } from "./wire.js";
+
 export const SWAP = `((prefix, files) => {
-  const shared = (globalThis.__svelteIslands ??= {});
+  const shared = (globalThis.${HANDOFF} ??= {});
   const early = (shared.early ??= new Map());
   const swap = (file, html) => {
     const target = shared.isClaiming
@@ -36,8 +38,8 @@ export const SWAP = `((prefix, files) => {
   }
 })`;
 
-export const STREAM = `globalThis.__svelteIslandsStream = (id) => {
-  const shared = (globalThis.__svelteIslands ??= {});
+export const STREAM = `globalThis.${STREAM_CALL} = (id) => {
+  const shared = (globalThis.${HANDOFF} ??= {});
   const template = document.querySelector(\`template[data-island-for="\${id}"]\`);
   document.currentScript?.remove();
   if (template == null) {

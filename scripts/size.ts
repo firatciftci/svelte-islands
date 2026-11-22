@@ -6,7 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
-import { build, createBuilder } from "vite";
+import { build, createBuilder, runnerImport } from "vite";
 import type * as Inline from "#lib/inline.js";
 
 const INDEX = path.resolve("src/lib/index.ts");
@@ -175,9 +175,12 @@ report("Kit marginal, one island", islandRows - plain("/rows"));
 const plainHome = plain("/");
 const bare = await kit({ SIZE_ISLAND: "0", SIZE_PLUGIN: "0" });
 report("setup per page", plainHome - bare("/"));
-const { ROWS, STREAM, SWAP } = (await import(
-  pathToFileURL(path.resolve("src/lib/inline.ts")).href
-)) as typeof Inline;
+const {
+  module: { ROWS, STREAM, SWAP },
+} = await runnerImport<typeof Inline>(path.resolve("src/lib/inline.ts"), {
+  configFile: false,
+  logLevel: "silent",
+});
 report(
   "inline scripts, at most",
   gzipped(SWAP) + gzipped(STREAM) + gzipped(ROWS),

@@ -1,6 +1,7 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { withBoot } from "./src/lib/vite.ts";
 
 function local(path: string) {
   return fileURLToPath(new URL(path, import.meta.url));
@@ -17,13 +18,9 @@ export default defineConfig({
     {
       name: "boot",
       transform(code) {
-        const files = JSON.stringify(
-          JSON.stringify({
-            files: ["_app/islands.js", "_app/shared.js"],
-            scripts: { "page-script": ["_app/page-script.js"] },
-          }),
-        );
-        return code.replaceAll('"__svelte_islands_boot__"', () => files);
+        return withBoot(code, ["_app/islands.js", "_app/shared.js"], {
+          "page-script": ["_app/page-script.js"],
+        });
       },
     },
   ],

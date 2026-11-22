@@ -11,6 +11,7 @@ import {
   parseSvelte,
 } from "./ast.js";
 import { coded } from "./errors.js";
+import { EXPOSE_KEY, SCOPE_KEY } from "./wire.js";
 
 type Imported = {
   source: string;
@@ -1494,7 +1495,7 @@ function scopeObject(
             .map((capture) => capture.name)
             .toArray();
     members.push(
-      `[Symbol.for("svelte-islands:scope")]: { instance: ${instance}, own: ${JSON.stringify(own)}, script: ${JSON.stringify(live.length === 0 ? null : script)}, live: ${JSON.stringify(live)} }`,
+      `[Symbol.for(${JSON.stringify(SCOPE_KEY)})]: { instance: ${instance}, own: ${JSON.stringify(own)}, script: ${JSON.stringify(live.length === 0 ? null : script)}, live: ${JSON.stringify(live)} }`,
     );
   }
   return `{ ${members.join(", ")} }`;
@@ -2198,7 +2199,7 @@ function scriptModule(
   const open = code.slice(instance.start, content.start);
   const composed = [
     root.module == null ? "" : code.slice(root.module.start, root.module.end),
-    `${open}\nimport { getContext as ${getContext}, getAllContexts as ${getAllContexts} } from "svelte";${code.slice(content.start, content.end)}\n${getContext}(Symbol.for("svelte-islands:expose"))?.({ ${members.join(", ")} }, ${getAllContexts}());\n</script>\n`,
+    `${open}\nimport { getContext as ${getContext}, getAllContexts as ${getAllContexts} } from "svelte";${code.slice(content.start, content.end)}\n${getContext}(Symbol.for(${JSON.stringify(EXPOSE_KEY)}))?.({ ${members.join(", ")} }, ${getAllContexts}());\n</script>\n`,
   ].join("\n");
   const parsed = parseSvelte(composed, filename);
   const text = new MagicString(composed);

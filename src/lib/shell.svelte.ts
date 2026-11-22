@@ -1,22 +1,12 @@
 import type { Component } from "svelte";
 import { mount } from "svelte";
-import type { PageState, Part, Shell } from "./part.js";
+import type { Part } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
+import type { SentContext, SentIsland, SentPage } from "./wire.js";
 import { deserialize, settings } from "./part.js";
 import { freshOf, holdSwaps, hydrationOf, partsOf } from "./runtime.js";
 import { awaken, codeOf, freshen, markupFor, render, reveal } from "./wake.js";
-
-type Context = Array<[isSymbol: boolean, name: string, value: unknown]>;
-
-type Sent = Omit<Shell, "scope" | "context" | "page"> & {
-  scope: {
-    at: number | null;
-    names: Array<string>;
-    own: Record<string, unknown>;
-    live: Array<string>;
-  } | null;
-  context: Context;
-};
+import { EXPOSE_KEY, PAYLOAD_ID } from "./wire.js";
 
 type Module = { body: Body; url?: string };
 
@@ -33,7 +23,7 @@ type Live = {
   contexts: Map<unknown, unknown>;
 };
 
-const EXPOSE = Symbol.for("svelte-islands:expose");
+const EXPOSE = Symbol.for(EXPOSE_KEY);
 
 /** The page as `$app/state` describes it, for a page script running on a page with `csr = false`. */
 export const page = $state<{
@@ -78,7 +68,7 @@ function reload(part: Part) {
   location.reload();
 }
 
-function contextOf(sent: Context) {
+function contextOf(sent: SentContext) {
   return new Map<unknown, unknown>(
     sent.map(([isSymbol, name, value]) => [
       isSymbol ? Symbol.for(name) : name,
@@ -88,7 +78,7 @@ function contextOf(sent: Context) {
 }
 
 function scopeOf(
-  sent: Sent["scope"],
+  sent: SentIsland["scope"],
   shared: ReadonlyArray<Record<string, unknown>>,
   live: Live | null,
 ) {
@@ -134,7 +124,7 @@ function scopeOf(
 
 function activate(
   target: HTMLElement,
-  island: Sent,
+  island: SentIsland,
   shared: ReadonlyArray<Record<string, unknown>>,
   load: (id: string) => Promise<Module>,
   live: Live | null,
@@ -179,7 +169,7 @@ function activate(
 }
 
 async function run(
-  script: { id: string; page: PageState; context: Context },
+  script: NonNullable<SentPage["script"]>,
   loadScript: (id: string) => Promise<Script>,
 ): Promise<Live | null> {
   const { default: Page } = await loadScript(script.id);
@@ -215,17 +205,12 @@ export function start(
   load: (id: string) => Promise<Module>,
   loadScript: (id: string) => Promise<Script>,
 ) {
-  const text = document.querySelector("#svelte-islands")?.textContent;
+  const text = document.querySelector(`#${PAYLOAD_ID}`)?.textContent;
   if (text == null) {
     return;
   }
   holdSwaps();
-  const sent = deserialize(text) as {
-    scopes: Array<Record<string, unknown>>;
-    islands: Array<Sent>;
-    script: { id: string; page: PageState; context: Context } | null;
-    version?: string;
-  };
+  const sent = deserialize(text) as SentPage;
   settings.version = sent.version ?? null;
   const shared = sent.scopes.map((values) => {
     const scope = $state(values);

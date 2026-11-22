@@ -151,7 +151,7 @@ export async function fetchShapes() {
   }
 }
 
-export function skeletonOf(name: string, bytes: number | null = null) {
+function skeletonOf(name: string, bytes: number | null = null) {
   read();
   return (
     nearest((near) => usable(skeletons, near), name, bytes) ??

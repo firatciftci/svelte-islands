@@ -25,6 +25,7 @@ import type {
 } from "./part.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
+import type { SentContext, SentIsland } from "./wire.js";
 import { coded } from "./errors.js";
 import Frame from "./frame.svelte";
 import { ROWS, STREAM, SWAP } from "./inline.js";
@@ -46,6 +47,7 @@ import { nearest, sized } from "./sizes.js";
 import { outline, skeletonize } from "./skeleton.js";
 import { fallback } from "./skeletons.js";
 import { startTracing, traced, tracedAsync } from "./trace.js";
+import { CSR_GLOBAL, PAYLOAD_ID, SCOPE_KEY, STREAM_CALL } from "./wire.js";
 
 class Packed {
   readonly text: string;
@@ -100,8 +102,10 @@ declare const __SVELTE_ISLANDS_CSR__:
 
 function routeMap() {
   return (
-    (globalThis as { __svelteIslandsCsr?: Record<string, boolean | null> })
-      .__svelteIslandsCsr ??
+    (
+      globalThis as typeof globalThis &
+        Partial<Record<typeof CSR_GLOBAL, Record<string, boolean | null>>>
+    )[CSR_GLOBAL] ??
     // eslint-disable-next-line unicorn/no-typeof-undefined
     (typeof __SVELTE_ISLANDS_CSR__ === "undefined"
       ? null
@@ -719,7 +723,7 @@ type Token = {
   k: string;
   n: string;
   s: Record<string, unknown> | null;
-  c: Sent["context"];
+  c: SentContext;
 };
 
 function freshToken(island: Island, checked: Map<unknown, boolean>) {
@@ -740,7 +744,7 @@ function freshToken(island: Island, checked: Map<unknown, boolean>) {
     }
     values[name] = value;
   }
-  const context: Sent["context"] = [];
+  const context: SentContext = [];
   for (const [key, value] of island.context) {
     if (typeof key === "string" && KIT_CONTEXTS.has(key)) {
       continue;
@@ -1060,7 +1064,7 @@ function appended(
       pending--;
       if (!isCanceled) {
         ready.push(
-          `${text}${script}__svelteIslandsStream(${JSON.stringify(file)})</script>`,
+          `${text}${script}${STREAM_CALL}(${JSON.stringify(file)})</script>`,
         );
       }
       notify?.();
@@ -1289,16 +1293,6 @@ function rulesFor(mode: "prefetch" | "prerender", nonce: string | null) {
   return `<script type="speculationrules"${attribute("nonce", nonce)}>${JSON.stringify(rules)}</script>`;
 }
 
-type Sent = Omit<Shell, "scope" | "context" | "page"> & {
-  scope: {
-    at: number | null;
-    names: Array<string>;
-    own: Record<string, unknown>;
-    live: Array<string>;
-  } | null;
-  context: Array<[isSymbol: boolean, name: string, value: unknown]>;
-};
-
 type Marker = {
   instance: object;
   own: ReadonlyArray<string>;
@@ -1306,7 +1300,7 @@ type Marker = {
   live?: ReadonlyArray<string>;
 };
 
-const SCOPE = Symbol.for("svelte-islands:scope");
+const SCOPE = Symbol.for(SCOPE_KEY);
 
 function isMarked(value: unknown): value is Marker {
   return (
@@ -1378,7 +1372,7 @@ function nameOf(key: unknown) {
 }
 
 function contextsOf(island: Shell, checked: Map<unknown, boolean>) {
-  const kept: Sent["context"] = [];
+  const kept: SentContext = [];
   const dropped: Array<string> = [];
   for (const [key, value] of island.context) {
     if (typeof key === "string" && KIT_CONTEXTS.has(key)) {
@@ -1439,7 +1433,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
     return null;
   }
   const checked = new Map<unknown, boolean>();
-  const islands: Array<Sent> = [];
+  const islands: Array<SentIsland> = [];
   const instances = new Map<object, number>();
   const scopes: Array<Record<string, unknown>> = [];
   const script = scriptOf(shells, checked);
@@ -1453,12 +1447,12 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
     island: Shell,
     values: Record<string, unknown> | null,
     live: ReadonlySet<string>,
-  ): Sent["scope"] => {
+  ): SentIsland["scope"] => {
     if (values == null) {
       return null;
     }
     const marked = markerOf(island);
-    const sent: NonNullable<Sent["scope"]> = {
+    const sent: NonNullable<SentIsland["scope"]> = {
       at: null,
       names: [],
       own: {},
@@ -1522,7 +1516,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
           `<link rel="modulepreload" href="${urlOf(file)}" data-island-script>`,
       ),
     ],
-    body: `<script type="application/json" id="svelte-islands">${data}</script><script type="module" src="${urlOf(entry)}"${attribute("nonce", nonce)}></script>`,
+    body: `<script type="application/json" id="${PAYLOAD_ID}">${data}</script><script type="module" src="${urlOf(entry)}"${attribute("nonce", nonce)}></script>`,
   };
 }
 
