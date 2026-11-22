@@ -1567,6 +1567,20 @@ function pageOf(event: RequestEvent, source = event.url.searchParams.get("u")) {
   }
 }
 
+function internalHeaders(
+  target: URL,
+  event: RequestEvent,
+  own: Record<string, string>,
+) {
+  const headers = new Headers(own);
+  const language = event.request.headers.get("accept-language");
+  if (language != null) {
+    headers.set("accept-language", language);
+  }
+  config.prepare({ url: target, headers }, event);
+  return headers;
+}
+
 async function rerun(isMarkup: boolean, target: URL, event: RequestEvent) {
   const token = randomUUID();
   const found = new Map<string, Digest>();
@@ -1578,12 +1592,7 @@ async function rerun(isMarkup: boolean, target: URL, event: RequestEvent) {
           `${target.pathname.replace(/\/$/u, "")}/__data.json${target.search}`,
           event.url.origin,
         );
-    const headers = new Headers({ [TOKEN]: token });
-    const language = event.request.headers.get("accept-language");
-    if (language != null) {
-      headers.set("accept-language", language);
-    }
-    config.prepare({ url: data, headers }, event);
+    const headers = internalHeaders(data, event, { [TOKEN]: token });
     const response = await event.fetch(data, { headers });
     await response.arrayBuffer();
     const isPersonal = [event.request.headers, headers].some(
@@ -1640,6 +1649,25 @@ async function recover(file: string, event: RequestEvent) {
 }
 
 const ALREADY_ENCODED = { encodeBody: "manual" } as const;
+
+function encodedResponse(
+  text: string,
+  compressed: Uint8Array<ArrayBuffer> | null,
+  type: string,
+  cache: string,
+  tag: string,
+) {
+  return new Response(compressed ?? text, {
+    ...ALREADY_ENCODED,
+    headers: {
+      "content-type": type,
+      "cache-control": cache,
+      vary: "accept-encoding",
+      etag: compressed == null ? `"${tag}"` : `"${tag}-br"`,
+      ...(compressed != null && { "content-encoding": "br" }),
+    },
+  });
+}
 
 async function brotli(text: string) {
   try {
@@ -1702,17 +1730,13 @@ async function shapes(event: RequestEvent) {
   }
   const text = JSON.stringify({ shapes: all, older });
   const hash = hashOf(text);
-  const compressed = await encoded(`${SHAPES}:${hash}`, text, event);
-  return new Response(compressed ?? text, {
-    ...ALREADY_ENCODED,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "public, max-age=600, stale-while-revalidate=86400",
-      vary: "accept-encoding",
-      etag: compressed == null ? `"${hash}"` : `"${hash}-br"`,
-      ...(compressed != null && { "content-encoding": "br" }),
-    },
-  });
+  return encodedResponse(
+    text,
+    await encoded(`${SHAPES}:${hash}`, text, event),
+    "application/json; charset=utf-8",
+    "public, max-age=600, stale-while-revalidate=86400",
+    hash,
+  );
 }
 
 async function gatherFresh(target: URL, event: RequestEvent) {
@@ -1720,12 +1744,10 @@ async function gatherFresh(target: URL, event: RequestEvent) {
   const found: Array<Fresh> = [];
   gathering.set(token, found);
   try {
-    const headers = new Headers({ [FRESH]: token, accept: "text/html" });
-    const language = event.request.headers.get("accept-language");
-    if (language != null) {
-      headers.set("accept-language", language);
-    }
-    config.prepare({ url: target, headers }, event);
+    const headers = internalHeaders(target, event, {
+      [FRESH]: token,
+      accept: "text/html",
+    });
     const run = async () => {
       const response = await event.fetch(target, { headers });
       await response.arrayBuffer();
@@ -2009,21 +2031,15 @@ async function respond(event: RequestEvent) {
       headers: { "cache-control": "no-store" },
     });
   }
-  const compressed = await encoded(file, text, event);
-  const type = file.endsWith(".html")
-    ? "text/html; charset=utf-8"
-    : "application/json; charset=utf-8";
-  const init: ResponseInit & typeof ALREADY_ENCODED = {
-    ...ALREADY_ENCODED,
-    headers: {
-      "content-type": type,
-      "cache-control": IMMUTABLE,
-      vary: "accept-encoding",
-      etag: compressed == null ? etag : `"${file}-br"`,
-      ...(compressed != null && { "content-encoding": "br" }),
-    },
-  };
-  return new Response(compressed ?? text, init);
+  return encodedResponse(
+    text,
+    await encoded(file, text, event),
+    file.endsWith(".html")
+      ? "text/html; charset=utf-8"
+      : "application/json; charset=utf-8",
+    IMMUTABLE,
+    file,
+  );
 }
 
 function lifetimeOf(platform: unknown) {
