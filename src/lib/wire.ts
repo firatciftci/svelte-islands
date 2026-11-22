@@ -30,7 +30,8 @@ export type SentIsland = Omit<Shell, "scope" | "context" | "page"> & {
 
 export type SentPage = {
   scopes: Array<Record<string, unknown>>;
-  islands: Array<SentIsland>;
+  /** Each island in page order, or its part's hash when it can't be sent. */
+  islands: Array<SentIsland | string>;
   script: { id: string; page: PageState; context: SentContext } | null;
   version?: string;
 };

@@ -21,7 +21,7 @@
   import type { Body, Chunk, Control, Wake } from "./wake.js";
   import { fitShell } from "./fit.js";
   import Frame from "./frame.svelte";
-  import { scope as serverScope } from "./part.js";
+  import { hydrationOf, scope as serverScope, strategiesOf } from "./part.js";
   import {
     boot,
     claim,
@@ -31,7 +31,7 @@
     partsOf,
     peek,
   } from "./runtime.js";
-  import { hydrationOf, schedule, strategiesOf } from "./schedule.js";
+  import { schedule } from "./schedule.js";
   import { capture, shellOf } from "./skeletons.js";
   import { activate, codeOf, measurer } from "./wake.js";
 

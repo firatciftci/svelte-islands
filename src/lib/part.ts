@@ -36,6 +36,20 @@ export type Strategy =
   | "eager"
   | "never";
 
+export function strategiesOf(when: Strategy | ReadonlyArray<Strategy>) {
+  return typeof when === "string" ? [when] : [...when];
+}
+
+export function hydrationOf(
+  when: Strategy | ReadonlyArray<Strategy> | null | undefined,
+  isClient: boolean,
+): Array<Strategy> {
+  const chosen = when == null ? [] : strategiesOf(when);
+  return chosen.length > 0 && !(isClient && chosen.includes("never"))
+    ? chosen
+    : [isClient ? "visible" : "interaction"];
+}
+
 /**
  * When the browser downloads a part's data.
  *

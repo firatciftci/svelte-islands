@@ -1,9 +1,9 @@
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
-import type { SentIsland } from "./wire.js";
+import type { SentIsland, SentPage } from "./wire.js";
 import { measure } from "./budget.js";
-import { deserialize } from "./part.js";
+import { deserialize, hydrationOf } from "./part.js";
 import { PAYLOAD_ID } from "./wire.js";
 
 const USAGE = `Usage: svelte-islands inspect <url> [--json] [--prefix <path>]
@@ -96,8 +96,7 @@ function sentOf(html: string) {
     return [];
   }
   try {
-    return (deserialize(decoded(text)) as { islands: Array<SentIsland> })
-      .islands;
+    return (deserialize(decoded(text)) as SentPage).islands;
   } catch {
     return [];
   }
@@ -170,11 +169,12 @@ type Size = Island["part"];
 
 function islandOf(
   attributes: Map<string, string>,
-  queued: Map<string, Array<SentIsland>>,
+  queued: Map<string, Array<SentIsland | string>>,
 ): Omit<Island, "part"> {
   const hash = attributes.get("data-island") ?? "";
   const module = attributes.get("data-island-module") ?? null;
-  const record = module == null ? undefined : queued.get(hash)?.shift();
+  const shifted = module == null ? undefined : queued.get(hash)?.shift();
+  const record = typeof shifted === "object" ? shifted : undefined;
   return {
     hash,
     name: record?.part.name ?? attributes.get("data-island-name") ?? null,
@@ -185,9 +185,7 @@ function islandOf(
     hydrate:
       record == null
         ? null
-        : (record.hydrate ?? [
-            record.state === "client" ? "visible" : "interaction",
-          ]),
+        : hydrationOf(record.hydrate, record.state === "client"),
     why: attributes.get("data-island-why") ?? null,
     scope:
       record?.scope == null
@@ -216,12 +214,9 @@ export async function inspect(
   const body = new Uint8Array(await response.arrayBuffer());
   const html = new TextDecoder().decode(body);
   const sent = sentOf(html);
-  const queued = new Map<string, Array<SentIsland>>();
-  for (const island of sent) {
-    const list = queued.get(island.part.hash) ?? [];
-    list.push(island);
-    queued.set(island.part.hash, list);
-  }
+  const queued = Map.groupBy(sent, (island) =>
+    typeof island === "string" ? island : island.part.hash,
+  );
   const sizes = new Map<string, Promise<Size>>();
   const origin = new URL(url).origin;
   const sizeOf = async (hash: string) => {

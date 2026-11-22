@@ -1310,6 +1310,25 @@ describe("pages without SvelteKit's client", () => {
     expect(logged).toHaveBeenCalledOnce();
   });
 
+  it("hold the place of such an island, so the islands after it keep their elements", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const handler = server.islandsHandle();
+    let hash = "";
+    const html = await page(handler, "<head></head><body></body>", () => {
+      hash = record({ shout: () => "" }).hash;
+      record({ count: 2 });
+    });
+    const text =
+      /<script type="application\/json" id="svelte-islands">(.*?)<\/script>/u.exec(
+        html,
+      )?.[1] ?? "";
+    const { islands } = part.deserialize(text) as {
+      islands: Array<string | { scope: { own: object } }>;
+    };
+    expect(islands[0]).toBe(hash);
+    expect(islands[1]).toMatchObject({ scope: { own: { count: 2 } } });
+  });
+
   it("get speculation rules when asked, and every page gets view transitions", async () => {
     const handler = server.islandsHandle({
       speculation: "prefetch",

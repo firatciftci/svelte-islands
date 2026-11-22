@@ -117,6 +117,24 @@ describe("the island boot", () => {
     expect(fake.calls[0]?.wake.context?.get("tone")).toBe("warm");
   });
 
+  it("skips an island the server couldn't send, and starts the next one of its part on its own element", () => {
+    const first = sentOf(partOf("a"), "m1", "static", null);
+    const second = sentOf(partOf("a"), "m1", "static", null);
+    page([first, second]);
+    const payload = document.querySelector("#svelte-islands");
+    if (payload != null) {
+      payload.textContent = serialize(
+        { scopes: [], islands: [first.part.hash, second], script: null },
+        true,
+      );
+    }
+    start(load, loadScript);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]?.target).toBe(
+      document.querySelectorAll("[data-island-module]")[1],
+    );
+  });
+
   it("skips an element whose module doesn't match what was sent", () => {
     page([sentOf(partOf("a"), "m1", "static", null)], [], ["other"]);
     start(load, loadScript);

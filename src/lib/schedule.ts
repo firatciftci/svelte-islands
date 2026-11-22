@@ -1,5 +1,6 @@
 import { on } from "svelte/events";
 import type { Strategy } from "./part.js";
+import { strategiesOf } from "./part.js";
 import { boxes } from "./fit.js";
 import { idle } from "./idle.js";
 
@@ -214,20 +215,6 @@ const STRATEGIES: Record<
   interaction: onIntent,
   never: () => nothing,
 };
-
-export function strategiesOf(when: Strategy | ReadonlyArray<Strategy>) {
-  return typeof when === "string" ? [when] : [...when];
-}
-
-export function hydrationOf(
-  when: Strategy | ReadonlyArray<Strategy> | null | undefined,
-  isClient: boolean,
-): Array<Strategy> {
-  const chosen = when == null ? [] : strategiesOf(when);
-  return chosen.length > 0 && !(isClient && chosen.includes("never"))
-    ? chosen
-    : [isClient ? "visible" : "interaction"];
-}
 
 export function watch(
   element: Element,

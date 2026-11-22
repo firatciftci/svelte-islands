@@ -3,9 +3,8 @@ import { mount } from "svelte";
 import type { Part } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
 import type { SentContext, SentIsland, SentPage } from "./wire.js";
-import { deserialize, settings } from "./part.js";
+import { deserialize, hydrationOf, settings } from "./part.js";
 import { holdSwaps, partsOf } from "./runtime.js";
-import { hydrationOf } from "./schedule.js";
 import { activate, codeOf, render } from "./wake.js";
 import { EXPOSE_KEY, PAYLOAD_ID } from "./wire.js";
 
@@ -210,12 +209,17 @@ export function start(
     return scope;
   });
   const activateAll = (live: Live | null) => {
-    const queued = Map.groupBy(sent.islands, (island) => island.part.hash);
+    const queued = Map.groupBy(sent.islands, (island) =>
+      typeof island === "string" ? island : island.part.hash,
+    );
     for (const target of document.querySelectorAll<HTMLElement>(
       "[data-island-module]",
     )) {
       const island = queued.get(target.dataset.island ?? "")?.shift();
-      if (island != null && island.module === target.dataset.islandModule) {
+      if (
+        typeof island === "object" &&
+        island.module === target.dataset.islandModule
+      ) {
         startIsland(target, island, shared, load, live);
       }
     }

@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { deserialize, islandsTransport, Part, serialize } from "#lib/part.js";
+import {
+  deserialize,
+  hydrationOf,
+  islandsTransport,
+  Part,
+  serialize,
+  strategiesOf,
+} from "#lib/part.js";
 
 function made(name: string, value: unknown, isPrivate = false) {
   return new Part({
@@ -79,5 +86,29 @@ describe("part", () => {
   it("normalizes the URL prefix", () => {
     expect(islandsTransport({ prefix: "/x" })).toBeTruthy();
     islandsTransport({ prefix: "/_parts/" });
+  });
+});
+
+describe("strategiesOf", () => {
+  it("takes one strategy or several", () => {
+    expect(strategiesOf("idle")).toStrictEqual(["idle"]);
+    expect(strategiesOf(["interaction", "idle"])).toStrictEqual([
+      "interaction",
+      "idle",
+    ]);
+  });
+});
+
+describe("hydrationOf", () => {
+  it("hydrates server HTML on interaction, and browser-rendered islands once visible", () => {
+    expect(hydrationOf(undefined, false)).toStrictEqual(["interaction"]);
+    expect(hydrationOf([], false)).toStrictEqual(["interaction"]);
+    expect(hydrationOf(null, true)).toStrictEqual(["visible"]);
+    expect(hydrationOf("idle", true)).toStrictEqual(["idle"]);
+  });
+
+  it("can't leave an island the browser rendered without its code", () => {
+    expect(hydrationOf("never", false)).toStrictEqual(["never"]);
+    expect(hydrationOf(["never", "idle"], true)).toStrictEqual(["visible"]);
   });
 });

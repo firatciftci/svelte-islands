@@ -18,7 +18,7 @@ import type {
 } from "./part.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
-import type { SentContext, SentIsland } from "./wire.js";
+import type { SentContext, SentIsland, SentPage } from "./wire.js";
 import { coded } from "./errors.js";
 import { exemplarStore } from "./exemplars.js";
 import Frame from "./frame.svelte";
@@ -1185,7 +1185,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
     return null;
   }
   const checked = new Map<unknown, boolean>();
-  const islands: Array<SentIsland> = [];
+  const islands: SentPage["islands"] = [];
   const instances = new Map<object, number>();
   const scopes: Array<Record<string, unknown>> = [];
   const script = scriptOf(shells, checked);
@@ -1240,6 +1240,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
       }
       const { message } = error;
       warnOnce(message, () => console.error(message));
+      islands.push(island.part.hash);
       continue;
     }
     const { page: _page, ...sent } = island;
@@ -1249,7 +1250,7 @@ function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
       context: contextsOf(island, checked),
     });
   }
-  if (islands.length === 0) {
+  if (islands.every((island) => typeof island === "string")) {
     return null;
   }
   const [entry = ""] = files;
