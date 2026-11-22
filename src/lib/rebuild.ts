@@ -67,11 +67,13 @@ export function gate(limits: () => { concurrency: number; queue: number }) {
 
 export function rebuilds<T>(
   limits: () => Required<RebuildOptions>,
-  now: () => number = Date.now,
+  {
+    now = Date.now,
+    turns = gate(limits),
+  }: { now?: () => number; turns?: ReturnType<typeof gate> } = {},
 ) {
   const flights = new Map<string, Promise<T>>();
   const settled = new Map<string, number>();
-  const turns = gate(limits);
 
   function settle(key: string) {
     const { cooldown } = limits();

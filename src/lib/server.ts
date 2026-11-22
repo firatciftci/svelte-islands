@@ -222,8 +222,8 @@ const state: {
   names: Promise<unknown> | null;
 } = { held: 0, remembered: 0, squeezed: 0, names: null };
 const limits = () => config.rebuild ?? REBUILD_DEFAULTS;
-const rebuild = rebuilds<Map<string, Digest>>(limits);
-const freshTurns = gate(limits);
+const turns = gate(limits);
+const rebuild = rebuilds<Map<string, Digest>>(limits, { turns });
 
 function bound(
   kept: {
@@ -1972,7 +1972,7 @@ async function freshen(event: RequestEvent) {
     "fresh",
     {
       "svelte-islands.fresh.page": page,
-      "svelte-islands.fresh.queue": freshTurns.queued(),
+      "svelte-islands.fresh.queue": turns.queued(),
     },
     async (span) => {
       const outcome = (status: string) =>
@@ -1993,7 +1993,7 @@ async function gatherFor(
     outcome("barren");
     return privately(404);
   }
-  if (!isKnown && freshTurns.isFull()) {
+  if (!isKnown && turns.isFull()) {
     outcome("busy");
     return privately(503);
   }
@@ -2001,7 +2001,7 @@ async function gatherFor(
   const work = async () => gatherFresh(target, event);
   const { status, found } = isKnown
     ? await work()
-    : await freshTurns.pass(work);
+    : await turns.pass(work);
   if (status === 200 && found.length > 0) {
     freshPages.add(page);
     bound(freshPages, PAGES);

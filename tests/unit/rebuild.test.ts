@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REBUILD_DEFAULTS, rebuilds } from "#lib/rebuild.js";
+import { REBUILD_DEFAULTS, rebuilds, gate as turnsOf } from "#lib/rebuild.js";
 
 function gate() {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -11,10 +11,7 @@ function setup(overrides: Partial<typeof REBUILD_DEFAULTS> = {}) {
   const limits = { ...REBUILD_DEFAULTS, ...overrides };
   return {
     clock,
-    rebuild: rebuilds<string>(
-      () => limits,
-      () => clock.now,
-    ),
+    rebuild: rebuilds<string>(() => limits, { now: () => clock.now }),
   };
 }
 
@@ -151,6 +148,18 @@ describe("rebuilds", () => {
       await rebuild(String(at), async () => "found");
     }
     expect((await rebuild("first", async () => "found")).status).toBe("ran");
+  });
+
+  it("counts other work that shares its gate against the same limits", async () => {
+    const limits = { ...REBUILD_DEFAULTS, concurrency: 1, queue: 0 };
+    const turns = turnsOf(() => limits);
+    const rebuild = rebuilds<string>(() => limits, { turns });
+    const { open, opened } = gate();
+    const other = turns.pass(async () => opened);
+    expect((await rebuild("a", async () => "found")).status).toBe("busy");
+    open();
+    await other;
+    expect((await rebuild("a", async () => "found")).status).toBe("ran");
   });
 
   it("reads its limits on each call", async () => {
