@@ -308,4 +308,23 @@ describe("outline", () => {
   it("gives nothing when there are no headings", () => {
     expect(outline("<p>text</p>")).toBe("");
   });
+
+  it("leaves out headings that are hidden from everyone", () => {
+    const found = outline(
+      [
+        '<h2 style="display: none">styled away</h2>',
+        "<div hidden><h2>hidden</h2></div>",
+        '<h2 aria-hidden="true">unspoken</h2>',
+        '<h2>shown<span style="display:none"> but not this</span></h2>',
+      ].join(""),
+    );
+    expect(found).toBe('<div class="island-outline"><h2>shown</h2></div>');
+  });
+
+  it("names a landmark from a hidden label it points to", () => {
+    const found = outline(
+      '<span id="name" hidden>Filters</span><section aria-labelledby="name"><h2>Price</h2></section>',
+    );
+    expect(found).toContain('aria-label="Filters"');
+  });
 });

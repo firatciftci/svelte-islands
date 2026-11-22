@@ -1,5 +1,5 @@
 import type { Parsed } from "./skeleton.js";
-import { DROPPED, escape, OUTLINE, parse, read } from "./skeleton.js";
+import { DROPPED, escape, isHidden, OUTLINE, parse, read } from "./skeleton.js";
 
 const HEADING = /^h[1-6]$/u;
 
@@ -21,17 +21,18 @@ function isConcealed(node: Parsed) {
   return (
     DROPPED.has(node.tag) ||
     read(node, "aria-hidden") === "true" ||
-    read(node, "hidden") != null
+    isHidden(node.attributes)
   );
 }
 
-function spoken(node: Parsed | string): string {
+function spoken(node: Parsed | string, isReferenced = false): string {
   if (typeof node === "string") {
     return node;
   }
-  return isConcealed(node)
-    ? ""
-    : node.children.map((child) => spoken(child)).join("");
+  if (DROPPED.has(node.tag) || (!isReferenced && isConcealed(node))) {
+    return "";
+  }
+  return node.children.map((child) => spoken(child, isReferenced)).join("");
 }
 
 function tidy(words: string) {
@@ -63,7 +64,7 @@ function landmark(node: Parsed, ids: Map<string, Parsed>) {
       .split(/\s+/u)
       .map((id) => {
         const target = ids.get(id);
-        return target == null ? "" : spoken(target);
+        return target == null ? "" : spoken(target, true);
       })
       .join(" ");
   const label = named == null ? "" : tidy(named);

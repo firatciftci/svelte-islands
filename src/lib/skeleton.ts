@@ -523,7 +523,7 @@ export type Parsed = {
   isFilled: boolean;
 };
 
-function isHidden(attributes: ReadonlyArray<[string, string]>) {
+export function isHidden(attributes: ReadonlyArray<[string, string]>) {
   return attributes.some(
     ([name, value]) =>
       name === "hidden" ||
