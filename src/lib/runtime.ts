@@ -32,7 +32,7 @@ const state: {
   prefetchedOn: string;
   isBooted: boolean;
   isListening: boolean;
-  isFinding: boolean;
+  findingOn: string | null;
   isSummarizing: boolean;
   reads: Set<Part> | null;
 } = {
@@ -41,7 +41,7 @@ const state: {
   prefetchedOn: "",
   isBooted: false,
   isListening: false,
-  isFinding: false,
+  findingOn: null,
   isSummarizing: false,
   reads: null,
 };
@@ -134,10 +134,12 @@ export function peek<T>(part: Part<T>): { value: T } | null {
 
 type Priority = "high" | "low" | "auto";
 
+function here() {
+  return `${location.pathname}${location.search}`;
+}
+
 function pageFor(source: string) {
-  return source === location.pathname
-    ? `${location.pathname}${location.search}`
-    : source;
+  return source === location.pathname ? here() : source;
 }
 
 async function fetched(name: string, source: string, priority: Priority) {
@@ -211,7 +213,7 @@ function tokensFor(wanted: Iterable<string>) {
 
 async function fetchFresh(taken: ReadonlyMap<string, number>) {
   await pause(0);
-  const page = `${location.pathname}${location.search}`;
+  const page = here();
   const url = new URL(`${settings.prefix}fresh`, location.origin);
   const tokens = tokensFor(taken.keys());
   if (tokens.length === 0) {
@@ -530,7 +532,7 @@ export function prefetch(parts: ReadonlyArray<Part>, extra: () => void) {
   for (const part of missing) {
     bytes += part.bytes;
   }
-  const page = `${location.pathname}${location.search}`;
+  const page = here();
   if (state.prefetchedOn !== page) {
     summarize();
     state.prefetchedOn = page;
@@ -598,7 +600,7 @@ function listen() {
     ) {
       return;
     }
-    state.isFinding = true;
+    state.findingOn = here();
     announce("find");
   });
 }
@@ -613,7 +615,7 @@ function listen() {
 export function whenWanted(run: (want: Want) => void): () => void {
   listen();
   wants.add(run);
-  if (state.isFinding) {
+  if (state.findingOn === here()) {
     queueMicrotask(() => {
       if (wants.has(run)) {
         run("find");

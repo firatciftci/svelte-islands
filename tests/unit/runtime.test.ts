@@ -261,3 +261,34 @@ describe("rebuilding a missing part", () => {
     expect(asked.at(-1)?.searchParams.get("u")).toBe("/");
   });
 });
+
+describe("find in page", () => {
+  function pressFind() {
+    for (const listener of listeners.get("keydown") ?? []) {
+      listener(
+        Object.assign(new Event("keydown"), { key: "f", metaKey: true }),
+      );
+    }
+  }
+
+  it("tells islands that arrive later on the same page", async () => {
+    const { whenWanted } = await fresh();
+    whenWanted(() => {});
+    pressFind();
+    const later = vi.fn();
+    whenWanted(later);
+    await settled();
+    expect(later).toHaveBeenCalledWith("find");
+  });
+
+  it("stops once the reader moves to another page", async () => {
+    const { whenWanted } = await fresh();
+    whenWanted(() => {});
+    pressFind();
+    vi.stubGlobal("location", { ...location, pathname: "/next" });
+    const later = vi.fn();
+    whenWanted(later);
+    await settled();
+    expect(later).not.toHaveBeenCalled();
+  });
+});
