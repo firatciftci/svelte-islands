@@ -61,6 +61,22 @@ describe("strategiesOf", () => {
   });
 });
 
+describe("hydrationOf", () => {
+  it("hydrates server HTML on interaction, and browser-rendered islands once visible", async () => {
+    const { hydrationOf } = await fresh();
+    expect(hydrationOf(undefined, false)).toStrictEqual(["interaction"]);
+    expect(hydrationOf([], false)).toStrictEqual(["interaction"]);
+    expect(hydrationOf(null, true)).toStrictEqual(["visible"]);
+    expect(hydrationOf("idle", true)).toStrictEqual(["idle"]);
+  });
+
+  it("can't leave an island the browser rendered without its code", async () => {
+    const { hydrationOf } = await fresh();
+    expect(hydrationOf("never", false)).toStrictEqual(["never"]);
+    expect(hydrationOf(["never", "idle"], true)).toStrictEqual(["visible"]);
+  });
+});
+
 describe("loading on intent", () => {
   it("asks at high priority", async () => {
     const calls = stubFetch();

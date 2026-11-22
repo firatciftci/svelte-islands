@@ -1,9 +1,9 @@
 import type { Component } from "svelte";
 import { mount } from "svelte";
-import type { PageState, Part, Shell, Strategy } from "./part.js";
+import type { PageState, Part, Shell } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
 import { deserialize, settings } from "./part.js";
-import { freshOf, holdSwaps, partsOf } from "./runtime.js";
+import { freshOf, holdSwaps, hydrationOf, partsOf } from "./runtime.js";
 import { awaken, codeOf, freshen, markupFor, render, reveal } from "./wake.js";
 
 type Context = Array<[isSymbol: boolean, name: string, value: unknown]>;
@@ -142,13 +142,7 @@ function activate(
   const ownLive = (island.scope?.live.length ?? 0) > 0 ? live : null;
   const control: Control = { rouse: () => {} };
   const state = target.dataset.islandState;
-  const isClient = state === "client";
-  const strategies: Array<Strategy> =
-    island.hydrate != null && !(isClient && island.hydrate.includes("never"))
-      ? island.hydrate
-      : isClient
-        ? ["visible"]
-        : ["interaction"];
+  const strategies = hydrationOf(island.hydrate, state === "client");
   const wake: Wake = {
     part: island.part,
     key: island.key,

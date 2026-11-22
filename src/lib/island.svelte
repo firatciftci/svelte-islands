@@ -27,6 +27,7 @@
     claim,
     freshOf,
     Gone,
+    hydrationOf,
     isFirstGone,
     load,
     loadNow,
@@ -173,14 +174,9 @@
     });
   });
 
-  const strategies = $derived.by((): Array<Strategy> => {
-    const isClient = !ssr || adopted?.state === "client";
-    const chosen = hydrate == null ? [] : strategiesOf(hydrate);
-    if (chosen.length > 0 && !(isClient && chosen.includes("never"))) {
-      return chosen;
-    }
-    return isClient ? ["visible"] : ["interaction"];
-  });
+  const strategies = $derived(
+    hydrationOf(hydrate, !ssr || adopted?.state === "client"),
+  );
 
   let isLatched = adopted != null;
   let isReleased = $state(false);
