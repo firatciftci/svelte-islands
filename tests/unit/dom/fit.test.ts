@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const heights = new WeakMap<Element, number>();
@@ -16,6 +17,12 @@ function stack(rows: Iterable<Element>, sizes: Array<number>, gap = 0) {
     heights.set(row, height);
     top += height + gap;
   }
+}
+
+async function rowsScript() {
+  const { ROWS } = await import("#lib/inline.js");
+  // eslint-disable-next-line ts/no-implied-eval, no-new-func
+  return new Function(ROWS) as () => void;
 }
 
 async function fresh() {
@@ -272,7 +279,6 @@ describe("a table seen for the first time", () => {
   });
 
   it("measures the same way before the first paint", async () => {
-    const { ROWS } = await import("#lib/inline.js");
     const { shell } = island(
       '<table><tbody><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr><tr class="island-rest" style="--island-rest:30"><td></td></tr></tbody></table><table class="authored"><tbody><tr class="island-rest" style="--island-rest:4"><td></td></tr></tbody></table>',
     );
@@ -282,13 +288,46 @@ describe("a table seen for the first time", () => {
       2,
     );
     authored();
-    // eslint-disable-next-line ts/no-implied-eval, ts/no-unsafe-call, no-new-func
-    new Function(ROWS)();
+    (await rowsScript())();
     frame();
     const [measured, theirs] =
       shell.querySelectorAll<HTMLElement>(".island-rest");
     expect(measured?.style.getPropertyValue("--island-item")).toBe("40.3px");
     expect(theirs?.style.getPropertyValue("--island-item")).toBe("");
+  });
+  it("measures any rows the way the script before the first paint does", async () => {
+    const fit = await fresh();
+    const run = await rowsScript();
+    const itemOf = (shell: HTMLElement) =>
+      shell
+        .querySelector<HTMLElement>(".island-rest")
+        ?.style.getPropertyValue("--island-item");
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 80 }), { maxLength: 8 }),
+        fc.integer({ min: 0, max: 4 }),
+        (sizes, gap) => {
+          document.body.replaceChildren();
+          const markup = `<table><tbody>${"<tr><td></td></tr>".repeat(sizes.length)}<tr class="island-rest" style="--island-rest:3"><td></td></tr></tbody></table>`;
+          const early = island(markup);
+          const late = island(markup);
+          for (const { shell } of [early, late]) {
+            stack(
+              [...shell.querySelectorAll("tr")].filter(
+                (row) => row.className === "",
+              ),
+              sizes,
+              gap,
+            );
+          }
+          fit.fitShell(late.shell, "rows");
+          run();
+          frame();
+          expect(itemOf(early.shell)).toBe(itemOf(late.shell));
+        },
+      ),
+      { numRuns: Number(process.env.FUZZ_RUNS ?? 100) },
+    );
   });
 });
 
