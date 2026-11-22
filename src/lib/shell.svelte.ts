@@ -4,9 +4,9 @@ import type { Part } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
 import type { SentContext, SentIsland, SentPage } from "./wire.js";
 import { deserialize, settings } from "./part.js";
-import { freshOf, holdSwaps, partsOf } from "./runtime.js";
+import { holdSwaps, partsOf } from "./runtime.js";
 import { hydrationOf } from "./schedule.js";
-import { awaken, codeOf, freshen, markupFor, render, reveal } from "./wake.js";
+import { activate, codeOf, render } from "./wake.js";
 import { EXPOSE_KEY, PAYLOAD_ID } from "./wire.js";
 
 type Module = { body: Body; url?: string };
@@ -123,7 +123,7 @@ function scopeOf(
   return scope;
 }
 
-function activate(
+function startIsland(
   target: HTMLElement,
   island: SentIsland,
   shared: ReadonlyArray<Record<string, unknown>>,
@@ -154,19 +154,11 @@ function activate(
     onGone: () => {
       reload(island.part);
     },
-    onRelease: () => {
-      render(target, wake, control);
+    onRelease: (fired = "eager") => {
+      render(target, wake, fired);
     },
   };
-  if (state === "fresh") {
-    freshen(target, async () => freshOf(island.key), wake, control);
-  } else if (state === "static") {
-    awaken(target, wake, control);
-  } else if (state === "deferred" && island.file != null) {
-    reveal(target, markupFor(island.file, island.part), wake, control);
-  } else {
-    render(target, wake, control);
-  }
+  activate(target, state, island.file, wake, control);
 }
 
 async function run(
@@ -224,7 +216,7 @@ export function start(
     )) {
       const island = queued.get(target.dataset.island ?? "")?.shift();
       if (island != null && island.module === target.dataset.islandModule) {
-        activate(target, island, shared, load, live);
+        startIsland(target, island, shared, load, live);
       }
     }
   };

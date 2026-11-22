@@ -26,24 +26,14 @@
     boot,
     claim,
     freshOf,
-    Gone,
     isFirstGone,
     load,
-    loadNow,
     partsOf,
     peek,
-    whenWanted,
   } from "./runtime.js";
-  import { hydrationOf, schedule, strategiesOf, watch } from "./schedule.js";
+  import { hydrationOf, schedule, strategiesOf } from "./schedule.js";
   import { capture, shellOf } from "./skeletons.js";
-  import {
-    awaken,
-    codeOf,
-    freshen,
-    markupFor,
-    measurer,
-    reveal as revealMarkup,
-  } from "./wake.js";
+  import { activate, codeOf, measurer } from "./wake.js";
 
   const {
     part,
@@ -206,21 +196,13 @@
   }
 
   function release() {
+    meter.measure(adopted?.element ?? null);
+    body ??= code.now();
     isReleased = true;
   }
 
   function onGone() {
     void refreshAll();
-  }
-
-  function later(run: () => void) {
-    return schedule(
-      () => {
-        run();
-        flushSync();
-      },
-      untrack(() => strategies),
-    );
   }
 
   function wakeOf(): Wake {
@@ -240,59 +222,6 @@
     };
   }
 
-  function activate(target: HTMLElement) {
-    const wake = wakeOf();
-    if (adopted?.state === "fresh") {
-      return freshen(target, async () => freshOf(first), wake, control);
-    }
-    if (adopted?.state === "static") {
-      return awaken(target, wake, control);
-    }
-    if (adopted?.file != null) {
-      return revealMarkup(
-        target,
-        markupFor(adopted.file, origin),
-        wake,
-        control,
-      );
-    }
-    let job: ReturnType<typeof schedule> | null = null;
-    const watcher = watch(
-      target,
-      wake.hydrate(),
-      () => {
-        job = later(() => {
-          meter.measure(target);
-          release();
-        });
-      },
-      wake.options,
-    );
-    control.rouse = watcher.now;
-    const stopWanting =
-      adopted?.isBusy === false
-        ? whenWanted((want) => {
-            if (want === "find") {
-              control.rouse();
-              return;
-            }
-            const loadedBody = code.now();
-            if (loadedBody != null && loadNow(origin) != null) {
-              watcher.stop();
-              job?.cancel();
-              body = loadedBody;
-              release();
-              flushSync();
-            }
-          })
-        : () => {};
-    return () => {
-      job?.cancel();
-      watcher.stop();
-      stopWanting();
-    };
-  }
-
   let empty: HTMLElement | null = null;
 
   function learn(target: HTMLElement) {
@@ -306,7 +235,15 @@
   $effect(() => {
     const element = isAdopted ? adopted?.element : null;
     if (element != null) {
-      return untrack(() => activate(element));
+      return untrack(() =>
+        activate(
+          element,
+          adopted?.state,
+          adopted?.file ?? null,
+          wakeOf(),
+          control,
+        ),
+      );
     }
   });
 
@@ -338,18 +275,22 @@
     Promise.all([value, code.load()]).then(
       ([value, loadedBody]) => {
         if (isLive) {
-          job = later(() => {
-            meter.measure(empty);
-            fetched = { hash: target.hash, value };
-            body = loadedBody;
-          });
+          job = schedule(
+            () => {
+              meter.measure(empty);
+              fetched = { hash: target.hash, value };
+              body = loadedBody;
+              flushSync();
+            },
+            untrack(() => strategies),
+          );
         }
       },
       (error: unknown) => {
         if (!isLive) {
           return;
         }
-        if (error instanceof Gone && isFirstGone(target.hash)) {
+        if (isFirstGone(error, target.hash)) {
           onGone();
         } else {
           failure = target.hash;

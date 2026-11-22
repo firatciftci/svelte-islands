@@ -8,38 +8,28 @@ const fake = vi.hoisted(() => ({
   calls: [] as Array<{ mode: string; target: HTMLElement; wake: Wake }>,
 }));
 
-vi.mock("#lib/wake.js", () => {
-  const record =
-    (mode: string) =>
-    (target: HTMLElement, ...rest: Array<unknown>) => {
-      const wake = rest.find(
-        (each): each is Wake =>
-          typeof each === "object" && each != null && "part" in each,
-      );
-      if (wake != null) {
-        fake.calls.push({ mode, target, wake });
-      }
-      return () => {};
-    };
-  return {
-    awaken: record("awaken"),
-    freshen: record("freshen"),
-    reveal: record("reveal"),
-    render: record("render"),
-    markupFor: () => ({ fetch: async () => "", now: () => null }),
-    codeOf: (_: unknown, chunk: () => Promise<unknown>) => ({
-      now: () => null,
-      load: chunk,
-      bytes: () => null,
-    }),
-  };
-});
-
-vi.mock("#lib/runtime.js", () => ({
-  freshOf: async () => null,
-  holdSwaps: () => {},
-  partsOf: () => [],
+vi.mock("#lib/wake.js", () => ({
+  activate: (
+    target: HTMLElement,
+    state: string | undefined,
+    file: string | null,
+    wake: Wake,
+  ) => {
+    fake.calls.push({ mode: `${state ?? ""} ${file ?? ""}`, target, wake });
+    return () => {};
+  },
+  render: (target: HTMLElement, wake: Wake, fired: string) => {
+    fake.calls.push({ mode: `render ${fired}`, target, wake });
+    return () => {};
+  },
+  codeOf: (_: unknown, chunk: () => Promise<unknown>) => ({
+    now: () => null,
+    load: chunk,
+    bytes: () => null,
+  }),
 }));
+
+vi.mock("#lib/runtime.js", () => ({ holdSwaps: () => {}, partsOf: () => [] }));
 
 const body: Body = createRawSnippet(() => ({ render: () => "<p></p>" }));
 
@@ -117,10 +107,10 @@ describe("the island boot", () => {
     ]);
     start(load, loadScript);
     expect(fake.calls.map((call) => call.mode)).toStrictEqual([
-      "awaken",
-      "reveal",
-      "freshen",
-      "render",
+      "static ",
+      "deferred deferred.html",
+      "fresh ",
+      "client ",
     ]);
     expect(fake.calls[0]?.wake.hydrate()).toStrictEqual(["interaction"]);
     expect(fake.calls[3]?.wake.hydrate()).toStrictEqual(["visible"]);
@@ -133,14 +123,16 @@ describe("the island boot", () => {
     expect(fake.calls).toStrictEqual([]);
   });
 
-  it("renders in the browser when a deferred or fresh island gives up", () => {
+  it("renders in the browser on the element it was released from", () => {
     page([sentOf(partOf("a"), "m1", "deferred", null)]);
     start(load, loadScript);
-    fake.calls[0]?.wake.onRelease();
-    expect(fake.calls.map((call) => call.mode)).toStrictEqual([
-      "reveal",
-      "render",
+    const [call] = fake.calls;
+    call?.wake.onRelease();
+    expect(fake.calls.map((each) => each.mode)).toStrictEqual([
+      "deferred deferred.html",
+      "render eager",
     ]);
+    expect(fake.calls[1]?.target).toBe(call?.target);
   });
 
   it("gives a component's islands one live copy of the page values, and keeps their own apart", () => {
@@ -273,7 +265,7 @@ describe("the page script on a page with csr = false", () => {
     page([sentOf(partOf("a"), "m1", "static", null)], [], undefined, script);
     start(load, loadScript);
     await settled();
-    expect(fake.calls.map((call) => call.mode)).toStrictEqual(["awaken"]);
+    expect(fake.calls.map((call) => call.mode)).toStrictEqual(["static "]);
     expect(error).toHaveBeenCalledTimes(1);
     error.mockRestore();
   });

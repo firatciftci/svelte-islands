@@ -566,8 +566,8 @@ onArrival((part) => {
   }
 });
 
-export function isFirstGone(hash: string) {
-  if (refreshed.has(hash)) {
+export function isFirstGone(error: unknown, hash: string) {
+  if (!(error instanceof Gone) || refreshed.has(hash)) {
     return false;
   }
   refreshed.add(hash);

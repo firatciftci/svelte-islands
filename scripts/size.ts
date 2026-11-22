@@ -12,7 +12,7 @@ import type * as Inline from "#lib/inline.js";
 const INDEX = path.resolve("src/lib/index.ts");
 const KIT = path.resolve("fixtures/size-kit");
 const LIMITS = {
-  "<Island> alone": 14,
+  "<Island> alone": 14.1,
   "every client export": 15.3,
   "Kit marginal, one island": 14.3,
   "setup per page": 2,

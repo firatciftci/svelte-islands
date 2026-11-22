@@ -11,7 +11,7 @@ import { idle } from "./idle.js";
 import { emit, isObserved, worked } from "./observe.js";
 import { quietly } from "./part.js";
 import {
-  Gone,
+  freshOf,
   isFirstGone,
   isPrefetched,
   load,
@@ -41,7 +41,7 @@ export type Code = {
 
 export type Markup = { fetch: () => Promise<string>; now: () => string | null };
 
-export function markupFor(file: string, part: Part): Markup {
+function markupFor(file: string, part: Part): Markup {
   return file.startsWith(STREAMED)
     ? { fetch: async () => streamedOf(file), now: () => streamedNow(file) }
     : {
@@ -62,7 +62,7 @@ export type Wake = {
   context: Map<unknown, unknown> | undefined;
   prefetch: boolean;
   onGone: () => void;
-  onRelease: () => void;
+  onRelease: (fired?: Strategy) => void;
 };
 
 export type Control = { rouse: () => void };
@@ -206,6 +206,27 @@ async function ready(wake: Wake, fired: Strategy) {
   return { value, body };
 }
 
+function loadedNow(wake: Wake) {
+  const body = wake.code.now();
+  if (body == null) {
+    return null;
+  }
+  const found = loadNow(wake.part);
+  return found != null && wake.needs.every((need) => loadNow(need) != null)
+    ? { value: found.value, body }
+    : null;
+}
+
+function wanted(control: Control, print: () => void) {
+  return whenWanted((want) => {
+    if (want === "find") {
+      control.rouse();
+    } else {
+      print();
+    }
+  });
+}
+
 function warmOnIntent(target: HTMLElement, wake: Wake) {
   const strategies = wake.hydrate();
   if (isNeverOnly(strategies) || strategies.includes("interaction")) {
@@ -246,7 +267,7 @@ function reportHydrate(
 }
 
 /** Hydrates server HTML that's already in place once a strategy fires. */
-export function awaken(target: HTMLElement, wake: Wake, control: Control) {
+function awaken(target: HTMLElement, wake: Wake, control: Control) {
   const isNever = isNeverOnly(wake.hydrate());
   let job: ReturnType<typeof schedule> | null = null;
   let touched: number | null = null;
@@ -321,7 +342,7 @@ export function awaken(target: HTMLElement, wake: Wake, control: Control) {
         },
         (error) => {
           held?.stop();
-          if (isLive && error instanceof Gone && isFirstGone(wake.part.hash)) {
+          if (isLive && isFirstGone(error, wake.part.hash)) {
             wake.onGone();
           }
         },
@@ -337,21 +358,12 @@ export function awaken(target: HTMLElement, wake: Wake, control: Control) {
     stopWarming();
   };
   if (!isNever) {
-    stopWanting = whenWanted((want) => {
-      if (want === "find") {
-        control.rouse();
-        return;
-      }
-      const body = wake.code.now();
-      const found = body == null ? null : loadNow(wake.part);
-      if (
-        body != null &&
-        found != null &&
-        wake.needs.every((need) => loadNow(need) != null)
-      ) {
+    stopWanting = wanted(control, () => {
+      const now = loadedNow(wake);
+      if (now != null) {
         stop();
         job?.cancel();
-        go(found.value, body, "eager");
+        go(now.value, now.body, "eager");
         flushSync();
       }
     });
@@ -391,7 +403,7 @@ function place(
 }
 
 /** Brings in HTML kept out of the page, then hydrates it like server HTML. */
-export function reveal(
+function reveal(
   target: HTMLElement,
   markup: Markup,
   wake: Wake,
@@ -435,11 +447,7 @@ export function reveal(
     wake,
     control,
   );
-  stopWanting = whenWanted((want) => {
-    if (want === "find") {
-      control.rouse();
-      return;
-    }
+  stopWanting = wanted(control, () => {
     const html = markup.now();
     if (html != null) {
       stop();
@@ -458,18 +466,13 @@ export function reveal(
  * Brings in an island rendered on the server for this visitor, then hydrates
  * it with the value it was rendered from.
  */
-export function freshen(
-  target: HTMLElement,
-  fresh: () => Promise<Fresh | null>,
-  wake: Wake,
-  control: Control,
-) {
+function freshen(target: HTMLElement, wake: Wake, control: Control) {
   const meter = measurer(wake.part, wake.key);
   let isLive = true;
   let rest = nothing;
   void when(
-    fresh(),
-    (found) => {
+    freshOf(wake.key),
+    (found: Fresh | null) => {
       if (!isLive) {
         return;
       }
@@ -495,56 +498,120 @@ export function freshen(
   };
 }
 
-/** Renders an island in the browser in place of its skeleton, without a parent component. */
-export function render(target: HTMLElement, wake: Wake, control: Control) {
+/**
+ * Waits for an island with no server HTML to be wanted: by its strategy, by
+ * find in page when it has an outline, or by printing once its code and data
+ * are at hand. Then the host renders it with `onRelease`.
+ */
+function client(target: HTMLElement, wake: Wake, control: Control) {
+  let job: ReturnType<typeof schedule> | null = null;
+
+  const stop = arm(
+    target,
+    wake.hydrate(),
+    (fired) => {
+      job = schedule(() => {
+        wake.onRelease(fired);
+        flushSync();
+      }, wake.hydrate());
+    },
+    wake,
+    control,
+  );
+  const stopPrefetch = prefetchNear(target, wake);
+  const stopWanting =
+    target.getAttribute("aria-busy") === "true"
+      ? nothing
+      : wanted(control, () => {
+          if (loadedNow(wake) != null) {
+            stop();
+            job?.cancel();
+            wake.onRelease();
+            flushSync();
+          }
+        });
+  return () => {
+    job?.cancel();
+    stop();
+    stopPrefetch();
+    stopWanting();
+  };
+}
+
+/**
+ * Starts an island the server sent, the way its state says: hydrates its HTML,
+ * brings in its deferred or fresh HTML, or waits to render it in the browser.
+ */
+export function activate(
+  target: HTMLElement,
+  state: string | undefined,
+  file: string | null,
+  wake: Wake,
+  control: Control,
+) {
+  if (state === "fresh") {
+    return freshen(target, wake, control);
+  }
+  if (state === "static") {
+    return awaken(target, wake, control);
+  }
+  return file == null
+    ? client(target, wake, control)
+    : reveal(target, markupFor(file, wake.part), wake, control);
+}
+
+/**
+ * Renders an island in the browser in place of its skeleton, without a parent
+ * component: at once when its code and data are at hand, which printing needs,
+ * or once they load.
+ */
+export function render(target: HTMLElement, wake: Wake, fired: Strategy) {
   const meter = measurer(wake.part, wake.key);
   let instance: ReturnType<typeof mount> | null = null;
   let isLive = true;
   let job: ReturnType<typeof schedule> | null = null;
   const stopCapture = capture(wake.key, target, wake.part.bytes);
-  const stop = arm(
-    target,
-    wake.hydrate(),
-    (fired) => {
-      void when(
-        ready(wake, fired),
-        ({ value, body }) => {
-          if (!isLive) {
-            return;
-          }
+  const show = (value: unknown, body: Body) => {
+    if (!isLive || instance != null) {
+      return;
+    }
+    meter.measure(target);
+    const started = performance.now();
+    target.replaceChildren();
+    instance = mount(Frame, {
+      target,
+      props: { body, value, scope: wake.scope },
+      context: wake.context,
+    });
+    flushSync();
+    target.dataset.islandState = "live";
+    target.removeAttribute("aria-busy");
+    meter.revealed(target);
+    reportHydrate(target, wake, fired, started, null);
+  };
+  const now = loadedNow(wake);
+  if (now == null) {
+    void when(
+      ready(wake, fired),
+      ({ value, body }) => {
+        if (isLive) {
           job = schedule(() => {
-            if (!isLive || instance != null) {
-              return;
-            }
-            meter.measure(target);
-            const started = performance.now();
-            target.replaceChildren();
-            instance = mount(Frame, {
-              target,
-              props: { body, value, scope: wake.scope },
-              context: wake.context,
-            });
-            flushSync();
-            target.dataset.islandState = "live";
-            target.removeAttribute("aria-busy");
-            meter.revealed(target);
-            reportHydrate(target, wake, fired, started, null);
+            show(value, body);
           }, wake.hydrate());
-        },
-        (error) => {
-          if (isLive && error instanceof Gone && isFirstGone(wake.part.hash)) {
-            wake.onGone();
-          }
-        },
-      );
-    },
-    wake,
-    control,
-  );
+        }
+      },
+      (error) => {
+        if (isLive && isFirstGone(error, wake.part.hash)) {
+          wake.onGone();
+        }
+      },
+    );
+  } else {
+    show(now.value, now.body);
+  }
   return () => {
     isLive = false;
     job?.cancel();
-    stop();
     stopCapture();
     if (instance != null) {
       void unmount(instance);
