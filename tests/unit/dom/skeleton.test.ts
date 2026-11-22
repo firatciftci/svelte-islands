@@ -1,5 +1,17 @@
+import fc from "fast-check";
+import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { shape, skeletonize } from "#lib/skeleton.js";
+import { html } from "./markup.ts";
+
+const RUNS = Number(process.env.FUZZ_RUNS ?? 300);
+const ELEMENT_NAME = /^[a-z][\w-]*$/iu;
+
+function isParsedLikeABrowser(element: Element) {
+  return [...element.querySelectorAll("*")].every((found) =>
+    ELEMENT_NAME.test(found.localName),
+  );
+}
 
 function elementOf(html: string) {
   const element = document.createElement("div");
@@ -30,10 +42,22 @@ describe("shape", () => {
       `<picture><source srcset="/a.webp"><img src="/a.png" width="16" height="9"></picture>`,
       `<div data-state="open" aria-expanded="true" role="tablist" data-user="alice"><p dir="rtl" lang="ar">مرحبا</p></div>`,
       `<p>${"harbor ".repeat(200)}</p><p>東京都の天気</p>`,
+      "<p>Harbor<!----> <!---->departures<!----></p>",
       "",
     ]) {
       expect(shape(elementOf(html))).toBe(skeletonize(html));
     }
+  });
+
+  it("draws any HTML the browser parsed the way the server draws it", () => {
+    fc.assert(
+      fc.property(fc.array(html, { maxLength: 6 }), (parts) => {
+        const element = elementOf(parts.join(""));
+        fc.pre(isParsedLikeABrowser(element));
+        expect(shape(element)).toBe(skeletonize(element.getHTML()));
+      }),
+      { numRuns: RUNS },
+    );
   });
 
   it("collapses repeated rows into one row that counts the rest", () => {

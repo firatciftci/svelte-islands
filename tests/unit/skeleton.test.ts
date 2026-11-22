@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { outline, skeletonize } from "#lib/skeleton.js";
+import { outline } from "#lib/outline.js";
+import { skeletonize } from "#lib/skeleton.js";
 
 describe("skeletonize", () => {
   const secret = "s3cret";

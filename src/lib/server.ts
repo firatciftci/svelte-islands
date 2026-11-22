@@ -30,6 +30,7 @@ import Frame from "./frame.svelte";
 import { hash } from "./hash.js";
 import { ROWS, STREAM, SWAP } from "./inline.js";
 import { bound, weighed } from "./lru.js";
+import { outline } from "./outline.js";
 import { isPackable, pack, plainKey } from "./pack.js";
 import {
   deserialize,
@@ -45,7 +46,7 @@ import {
 import { deadline, gate, REBUILD_DEFAULTS, rebuilds } from "./rebuild.js";
 import { needsOf, reading, STREAMED, trackReadsWith } from "./runtime.js";
 import { nearest, sized } from "./sizes.js";
-import { outline, skeletonize } from "./skeleton.js";
+import { skeletonize } from "./skeleton.js";
 import { fallback } from "./skeletons.js";
 import { startTracing, traced, tracedAsync } from "./trace.js";
 import { CSR_GLOBAL, PAYLOAD_ID, SCOPE_KEY, STREAM_CALL } from "./wire.js";
