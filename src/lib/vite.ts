@@ -14,8 +14,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import type { Extracted } from "./extract.js";
-import type { RebuildOptions } from "./rebuild.js";
-import type { Speculation } from "./server.js";
+import type { islandsHandle } from "./server.js";
 import type { StaticFacts, StaticSite } from "./statics.js";
 import { parseComponent } from "./ast.js";
 import { coded } from "./errors.js";
@@ -224,23 +223,10 @@ export function islands({
    * and the app's own modules.
    */
   shell?: { allow?: Array<string> };
-  /** How many characters of parts and deferred HTML to keep in memory. The default is 64 MiB. */
-  memory?: number;
-  /** Limits on rerunning a page to recover a missing part, or `false` to answer 404 instead. */
-  rebuild?: RebuildOptions | false;
-  /** Serves parts and the skeleton file with Brotli when the browser accepts it. The default is `true`. */
-  compress?: boolean;
-  /** Warns in dev when a public part is made after a request read cookies. The default is `true`. */
-  warnOnCookies?: boolean;
-  /** Lets shared caches keep a response in which `stream()` left a promise pending. The default is `false`. */
-  shareStreamed?: boolean;
-  /** Adds Speculation Rules to pages with `csr = false`. The default is `false`. */
-  speculation?: Speculation;
-  /** Adds cross-document View Transitions to every page. The default is `false`. */
-  viewTransitions?: boolean;
-  /** How many milliseconds a streamed island has to finish on the server before it renders in the browser instead. The default is 10,000. */
-  streamTimeout?: number;
-} = {}): Array<Plugin> {
+} & Omit<
+  NonNullable<Parameters<typeof islandsHandle>[0]>,
+  "store" | "prepare" | "vary" | "key" | "readers"
+> = {}): Array<Plugin> {
   const modules = new Map<string, string>();
   const pages = new Map<string, string>();
   const freshIslands = new Map<string, string>();
