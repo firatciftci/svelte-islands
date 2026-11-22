@@ -15,7 +15,7 @@ function elementOf(html: string) {
 
 function isParsedLikeABrowser(element: Element) {
   return (
-    elementOf(element.innerHTML).innerHTML === element.innerHTML &&
+    elementOf(element.getHTML()).getHTML() === element.getHTML() &&
     [...element.querySelectorAll("*")].every((found) =>
       ELEMENT_NAME.test(found.localName),
     )
