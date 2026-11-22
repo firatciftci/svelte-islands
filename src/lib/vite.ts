@@ -1,3 +1,4 @@
+import type { AST } from "svelte/compiler";
 import type {
   DevEnvironment,
   Environment,
@@ -16,10 +17,16 @@ import type { Extracted } from "./extract.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Speculation } from "./server.js";
 import type { StaticFacts, StaticSite } from "./statics.js";
+import { parseSvelte } from "./ast.js";
 import { coded } from "./errors.js";
 import { digest, extract } from "./extract.js";
 import { csrRoutes } from "./routes.js";
-import { adoptStatics, componentImports, staticFacts } from "./statics.js";
+import {
+  adoptStatics,
+  componentImports,
+  parseComponent,
+  staticFacts,
+} from "./statics.js";
 
 const ISLAND = /[/\\]__(?:island|script)-[\w-]{10}-[^/\\]+\.svelte$/u;
 const BOOT = "virtual:svelte-islands/boot";
@@ -43,6 +50,7 @@ const KIT_LAYOUT =
 const EXTENSIONS = [".ts", ".js"];
 const STATIC = "virtual:svelte-islands/static";
 const ROUTE_COMPONENT = /[/\\]\+(?:page|layout|error)(?:@[^/\\]*)?\.svelte$/u;
+const COMPONENT_IMPORT = /\.svelte["']/u;
 
 type Context<K extends "buildStart" | "load" | "transform" | "writeBundle"> =
   ThisParameterType<HookHandler<NonNullable<Plugin[K]>>>;
@@ -251,7 +259,10 @@ export function islands({
   let isClientBuilt = false;
   let kit: Kit = kitOf([], root);
   const facts = new Map<string, { code: string; facts: StaticFacts | null }>();
-  const sites = new Map<string, Map<string, StaticSite>>();
+  const sites = new Map<
+    string,
+    { code: string; root: AST.Root | null; statics: Map<string, StaticSite> }
+  >();
 
   async function factsOf(file: string) {
     let code: string;
@@ -264,7 +275,7 @@ export function islands({
     if (known?.code === code) {
       return known.facts;
     }
-    const found = staticFacts(code, file);
+    const found = staticFacts(parseComponent(code, file));
     facts.set(file, { code, facts: found });
     return found;
   }
@@ -303,21 +314,25 @@ export function islands({
 
   async function staticSites(
     code: string,
+    tree: AST.Root | null,
     id: string,
     resolve: (source: string, importer: string) => Promise<string | null>,
     watch: (file: string) => void,
   ) {
     const found = new Map<string, StaticSite>();
-    if (!staticComponents) {
+    if (!staticComponents || tree == null) {
       return found;
     }
-    const imports = componentImports(code, id);
+    const imports = componentImports(tree);
     if (imports.size === 0) {
       return found;
     }
     const visited = new Set<string>();
-    if (!ROUTE_COMPONENT.test(id) && (await isStatic(id, resolve, visited))) {
-      return found;
+    if (!ROUTE_COMPONENT.test(id)) {
+      facts.set(id, { code, facts: staticFacts(tree) });
+      if (await isStatic(id, resolve, visited)) {
+        return found;
+      }
     }
     for (const [local, source] of imports) {
       const resolved = await resolve(source, id);
@@ -689,25 +704,35 @@ export function islands({
           const target =
             this.environment.config.consumer === "client" ? "client" : "server";
           const name = path.relative(root, id).split(path.sep).join("/");
+          const tree =
+            code.includes("svelte-islands") ||
+            (staticComponents && COMPONENT_IMPORT.test(code))
+              ? parseSvelte(code, id)
+              : null;
           const statics = await staticSites(
             code,
+            tree,
             id,
             async (source, importer) => resolveImport(this, source, importer),
             (file) => {
               this.addWatchFile(file);
             },
           );
-          sites.set(`${target}:${id}`, statics);
-          const extracted = extract(
-            code,
-            id,
-            name,
-            target,
-            isServe,
-            isShellPage(id),
-            new Set(statics.keys()),
-            shell.allow,
-          );
+          sites.set(`${target}:${id}`, { code, root: tree, statics });
+          const extracted =
+            tree == null
+              ? null
+              : extract({
+                  code,
+                  root: tree,
+                  filename: id,
+                  name,
+                  target,
+                  isDev: isServe,
+                  isShellPage: isShellPage(id),
+                  statics: new Set(statics.keys()),
+                  allowed: shell.allow,
+                });
           if (extracted == null) {
             return null;
           }
@@ -779,11 +804,19 @@ export function islands({
         handler(this: Context<"transform">, code: string, id: string) {
           const target =
             this.environment.config.consumer === "client" ? "client" : "server";
-          const statics = sites.get(`${target}:${id}`);
+          const site = sites.get(`${target}:${id}`);
           sites.delete(`${target}:${id}`);
-          return statics == null
-            ? null
-            : adoptStatics(code, id, target, statics, STATIC);
+          if (site == null || site.statics.size === 0) {
+            return null;
+          }
+          return adoptStatics({
+            code,
+            filename: id,
+            root: site.code === code ? site.root : parseComponent(code, id),
+            target,
+            statics: site.statics,
+            host: STATIC,
+          });
         },
       },
     },

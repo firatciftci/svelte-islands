@@ -1,12 +1,17 @@
 import { compile } from "svelte/compiler";
 import { describe, expect, it } from "vitest";
 import { extract } from "#lib/extract.js";
-import { adoptStatics, componentImports, staticFacts } from "#lib/statics.js";
+import {
+  adoptStatics,
+  componentImports,
+  parseComponent,
+  staticFacts,
+} from "#lib/statics.js";
 
 const FILE = "/app/src/lib/Card.svelte";
 
 function facts(code: string) {
-  return staticFacts(code, FILE);
+  return staticFacts(parseComponent(code, FILE));
 }
 
 describe("which components are static", () => {
@@ -101,12 +106,14 @@ describe("the imports a file renders", () => {
   it("lists default imports from .svelte files", () => {
     expect(
       componentImports(
-        `<script lang="ts">
+        parseComponent(
+          `<script lang="ts">
   import Card from "./Card.svelte";
   import type Thing from "./Thing.svelte";
   import { helper } from "./helper";
 </script>`,
-        "/app/src/routes/+page.svelte",
+          "/app/src/routes/+page.svelte",
+        ),
       ),
     ).toStrictEqual(new Map([["Card", "./Card.svelte"]]));
   });
@@ -118,13 +125,14 @@ const SITES = new Map([
 ]);
 
 function adopted(code: string, target: "client" | "server") {
-  const made = adoptStatics(
+  const made = adoptStatics({
     code,
-    PAGE,
+    filename: PAGE,
+    root: parseComponent(code, PAGE),
     target,
-    SITES,
-    "virtual:svelte-islands/static",
-  );
+    statics: SITES,
+    host: "virtual:svelte-islands/static",
+  });
   if (made != null) {
     compile(made.code, { filename: PAGE, generate: target });
   }
@@ -201,7 +209,16 @@ describe("adopting static components", () => {
   });
 
   it("does nothing without static components", () => {
-    expect(adoptStatics(code, PAGE, "client", new Map(), "x")).toBeNull();
+    expect(
+      adoptStatics({
+        code,
+        filename: PAGE,
+        root: parseComponent(code, PAGE),
+        target: "client",
+        statics: new Map(),
+        host: "x",
+      }),
+    ).toBeNull();
   });
 });
 
@@ -219,16 +236,14 @@ describe("island inference with static components", () => {
   {/snippet}
 </Island>`;
     const name = "src/routes/+page.svelte";
-    const plain = extract(code, PAGE, name, "client");
-    const inferred = extract(
+    const plain = extract({ code, filename: PAGE, name, target: "client" });
+    const inferred = extract({
       code,
-      PAGE,
+      filename: PAGE,
       name,
-      "client",
-      false,
-      false,
-      new Set(["Card"]),
-    );
+      target: "client",
+      statics: new Set(["Card"]),
+    });
     expect(plain?.inferred).toStrictEqual([]);
     expect(inferred?.inferred).toStrictEqual([`${name}:7`]);
   });

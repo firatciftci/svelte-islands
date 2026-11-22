@@ -8,7 +8,7 @@ import { compile } from "svelte/compiler";
 import { render } from "svelte/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { provideStatic } from "#lib/part.js";
-import { adoptStatics, staticFacts } from "#lib/statics.js";
+import { adoptStatics, parseComponent, staticFacts } from "#lib/statics.js";
 
 const RUNS = Number(process.env.FUZZ_RUNS ?? 40);
 const ROOT = path.resolve("tests/unit/dom/.fuzz-static");
@@ -188,13 +188,14 @@ async function build(leaves: ReadonlyArray<string>, page: string) {
         compiled(leaf, path.join(dir, `Leaf${index}.svelte`), target),
       );
     }
-    const adopted = adoptStatics(
-      page,
-      file,
+    const adopted = adoptStatics({
+      code: page,
+      filename: file,
+      root: parseComponent(page, file),
       target,
-      sites,
-      "./host.svelte",
-    )?.code;
+      statics: sites,
+      host: "./host.svelte",
+    })?.code;
     if (adopted == null) {
       throw new Error("expected the page to adopt its static components");
     }
@@ -248,7 +249,9 @@ describe("static components", () => {
     await fc.assert(
       fc.asyncProperty(cases, async ([{ leaves, page }, first, next]) => {
         for (const leaf of leaves) {
-          expect(staticFacts(leaf, "/app/src/lib/Leaf.svelte")).not.toBeNull();
+          expect(
+            staticFacts(parseComponent(leaf, "/app/src/lib/Leaf.svelte")),
+          ).not.toBeNull();
         }
         const { load } = await build(leaves, page);
         rendered.statics = 0;

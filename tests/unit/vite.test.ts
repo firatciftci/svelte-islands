@@ -1,3 +1,4 @@
+import type * as Compiler from "svelte/compiler";
 import type { Plugin } from "vite";
 import {
   mkdirSync,
@@ -10,6 +11,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { islands } from "#lib/vite.js";
+
+const parsed = vi.hoisted(() => ({ sources: new Array<string>() }));
+
+vi.mock("svelte/compiler", async (importOriginal) => {
+  const actual = await importOriginal<typeof Compiler>();
+  return {
+    ...actual,
+    parse: (...args: Parameters<typeof actual.parse>) => {
+      parsed.sources.push(args[0]);
+      return actual.parse(...args);
+    },
+  };
+});
 
 const PAGE = `<script>
   import { Island } from "svelte-islands";
@@ -396,6 +410,45 @@ describe("the Vite plugin", () => {
         page,
       ),
     ).toBeNull();
+  });
+
+  it("parses a component's source once across the static and island passes", async () => {
+    const root = scratch();
+    const lib = path.join(root, "src/lib");
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(path.join(lib, "Card.svelte"), "<h2>card</h2>\n");
+    const plugins = islands();
+    const main = named(plugins, "svelte-islands");
+    const adopt = named(plugins, "svelte-islands:static");
+    call(main, "configResolved", {}, { root, command: "build", plugins });
+    const context = {
+      environment: environment("client"),
+      warn: vi.fn(),
+      addWatchFile: vi.fn(),
+      resolve: async (source: string, importer: string) => ({
+        id: path.resolve(
+          path.dirname(importer),
+          source.replace("$lib", () => lib),
+        ),
+      }),
+    };
+    const page = path.join(root, "src/routes/+page.svelte");
+    const plain = `<script>\n  import Card from "$lib/Card.svelte";\n</script>\n\n<Card />\n`;
+    const island = `<script>\n  import { Island } from "svelte-islands";\n  import Card from "$lib/Card.svelte";\n  let { data } = $props();\n</script>\n\n<Card />\n<Island part={data.rows}>{#snippet children(rows)}<p>{rows.length}</p>{/snippet}</Island>\n`;
+    for (const code of [plain, island]) {
+      parsed.sources.length = 0;
+      const extracted = (await call(
+        main,
+        "transform",
+        context,
+        code,
+        page,
+      )) as { code: string } | null;
+      await call(adopt, "transform", context, extracted?.code ?? code, page);
+      expect(parsed.sources.filter((source) => source === code)).toHaveLength(
+        1,
+      );
+    }
   });
 
   it("installs the handle and the transport into Kit's generated modules", () => {

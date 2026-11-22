@@ -5,8 +5,8 @@ import path from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { parse as parseSvelte } from "svelte/compiler";
-import type { Node } from "./extract.js";
-import { children, nodesOf } from "./extract.js";
+import type { Node } from "./ast.js";
+import { children, nodesOf } from "./ast.js";
 
 const USAGE = `Usage: svelte-islands init [<directory>] [--store redis|r2|none]
 

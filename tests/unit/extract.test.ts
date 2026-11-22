@@ -15,7 +15,12 @@ ${style}`;
 }
 
 function client(code: string) {
-  const extracted = extract(code, FILE, "src/routes/+page.svelte", "client");
+  const extracted = extract({
+    code,
+    filename: FILE,
+    name: "src/routes/+page.svelte",
+    target: "client",
+  });
   if (extracted == null) {
     throw new Error("expected islands");
   }
@@ -43,15 +48,20 @@ function only(code: string) {
 describe("extract", () => {
   it("leaves a component without islands alone", () => {
     expect(
-      extract("<p>hello</p>", FILE, "src/routes/+page.svelte", "client"),
+      extract({
+        code: "<p>hello</p>",
+        filename: FILE,
+        name: "src/routes/+page.svelte",
+        target: "client",
+      }),
     ).toBeNull();
     expect(
-      extract(
-        `<script>import { Pending } from "svelte-islands";</script>`,
-        FILE,
-        "src/routes/+page.svelte",
-        "client",
-      ),
+      extract({
+        code: `<script>import { Pending } from "svelte-islands";</script>`,
+        filename: FILE,
+        name: "src/routes/+page.svelte",
+        target: "client",
+      }),
     ).toBeNull();
   });
 
@@ -318,8 +328,18 @@ describe("extract", () => {
   {#snippet children(rows)}<Rows {rows} onpick={() => count++} />{/snippet}
 </Island>`,
     );
-    const server = extract(code, FILE, "src/routes/+page.svelte", "server");
-    const browser = extract(code, FILE, "src/routes/+page.svelte", "client");
+    const server = extract({
+      code,
+      filename: FILE,
+      name: "src/routes/+page.svelte",
+      target: "server",
+    });
+    const browser = extract({
+      code,
+      filename: FILE,
+      name: "src/routes/+page.svelte",
+      target: "client",
+    });
     expect(server?.code).toContain("{#snippet children(rows)}");
     expect(server?.code).toContain(`import Rows from "$lib/Rows.svelte";`);
     expect(server?.code).toContain("get count() { return count; }");
@@ -368,18 +388,18 @@ describe("extract", () => {
       "aren't a snippet",
     ],
   ])("leaves an island in the page for %s", (_, markup, style, reason) => {
-    const extracted = extract(
-      page(
+    const extracted = extract({
+      code: page(
         `  const { data } = $props();
   const item = 1;
   function pick() {}`,
         markup,
         style,
       ),
-      FILE,
-      "src/routes/+page.svelte",
-      "client",
-    );
+      filename: FILE,
+      name: "src/routes/+page.svelte",
+      target: "client",
+    });
     expect(extracted?.modules).toStrictEqual([]);
     expect(extracted?.warnings.join("\n")).toContain(reason);
   });
@@ -410,16 +430,16 @@ describe("extract", () => {
     "leaves an island in the page when its markup matches %s",
     (_, open, style) => {
       const tag = open.startsWith("<svelte:element") ? "svelte:element" : "p";
-      const extracted = extract(
-        page(
+      const extracted = extract({
+        code: page(
           `  const { data } = $props();`,
           `<Island part={data.rows}>{#snippet children(rows)}${open}{rows}</${tag}>{/snippet}</Island>`,
           `<style>${style}</style>`,
         ),
-        FILE,
-        "src/routes/+page.svelte",
-        "client",
-      );
+        filename: FILE,
+        name: "src/routes/+page.svelte",
+        target: "client",
+      });
       expect(extracted?.modules).toStrictEqual([]);
       expect(extracted?.warnings.join("\n")).toContain("scoped styles");
     },
@@ -467,8 +487,18 @@ describe("extract", () => {
       `<Island part={data.a}>{#snippet children(a)}{a}{/snippet}</Island>
 <Island part={data.b}>{#snippet children(b)}{b}{/snippet}</Island>`,
     );
-    const first = extract(code, FILE, "src/routes/+page.svelte", "client");
-    const again = extract(code, FILE, "src/routes/+page.svelte", "client");
+    const first = extract({
+      code,
+      filename: FILE,
+      name: "src/routes/+page.svelte",
+      target: "client",
+    });
+    const again = extract({
+      code,
+      filename: FILE,
+      name: "src/routes/+page.svelte",
+      target: "client",
+    });
     expect(first?.modules.map((made) => made.id)).toStrictEqual(
       again?.modules.map((made) => made.id),
     );
@@ -483,16 +513,16 @@ describe('inferring hydrate="never"', () => {
     attributes = "",
     target: "client" | "server" = "client",
   ) {
-    const extracted = extract(
-      page(
+    const extracted = extract({
+      code: page(
         `  const { data } = $props();\n${script}`,
         `<Island part={data.rows}${attributes}>{#snippet children(rows)}${markup}{/snippet}</Island>`,
       ),
-      FILE,
-      "src/routes/+page.svelte",
+      filename: FILE,
+      name: "src/routes/+page.svelte",
       target,
-      true,
-    );
+      isDev: true,
+    });
     if (extracted?.modules.length !== 1) {
       throw new Error("expected one island");
     }
@@ -675,15 +705,15 @@ describe('inferring hydrate="never"', () => {
   });
 
   it("explains nothing outside dev", () => {
-    const extracted = extract(
-      page(
+    const extracted = extract({
+      code: page(
         `  const { data } = $props();`,
         `<Island part={data.rows}>{#snippet children(rows)}<p>{rows}</p>{/snippet}</Island>`,
       ),
-      FILE,
-      "src/routes/+page.svelte",
-      "client",
-    );
+      filename: FILE,
+      name: "src/routes/+page.svelte",
+      target: "client",
+    });
     expect(extracted?.code).toContain(`hydrate="never"`);
     expect(extracted?.code).not.toContain("why=");
   });
@@ -712,16 +742,14 @@ describe("the page script on a shell page", () => {
     target: "client" | "server" = "client",
     allowed: Array<string> = [],
   ) {
-    const extracted = extract(
+    const extracted = extract({
       code,
-      FILE,
-      "src/routes/+page.svelte",
+      filename: FILE,
+      name: "src/routes/+page.svelte",
       target,
-      false,
-      true,
-      new Set(),
+      isShellPage: true,
       allowed,
-    );
+    });
     if (extracted == null) {
       throw new Error("expected islands");
     }

@@ -1,18 +1,15 @@
 import type { AST } from "svelte/compiler";
 import MagicString from "magic-string";
-import { parse } from "svelte/compiler";
-import type { Node } from "./extract.js";
+import type { Node } from "./ast.js";
 import {
   asNode,
   children,
-  fresh,
   isComponent,
   isNode,
-  LIVE_NODES,
-  LIVE_SOURCE,
   nodesOf,
-  STYLESHEET,
-} from "./extract.js";
+  parseSvelte,
+} from "./ast.js";
+import { fresh, LIVE_NODES, LIVE_SOURCE, STYLESHEET } from "./extract.js";
 
 export type StaticFacts = { components: Map<string, string> };
 
@@ -33,9 +30,9 @@ const BLOCKING = new Set([
   "SvelteOptions",
 ]);
 
-function parsed(code: string, filename: string) {
+export function parseComponent(code: string, filename: string) {
   try {
-    return parse(code, { modern: true, filename });
+    return parseSvelte(code, filename);
   } catch {
     return null;
   }
@@ -211,11 +208,7 @@ function isStaticMarkup(
  * of static modules. Returns the components it renders, which must be static
  * too, or null when the component can change.
  */
-export function staticFacts(
-  code: string,
-  filename: string,
-): StaticFacts | null {
-  const root = parsed(code, filename);
+export function staticFacts(root: AST.Root | null): StaticFacts | null {
   if (root == null || root.options != null) {
     return null;
   }
@@ -285,12 +278,9 @@ function collectComponentImport(statement: Node, found: Map<string, string>) {
  * Lists the components a file imports by default from `.svelte` files, so the
  * plugin can decide which of them are static before it rewrites the file.
  */
-export function componentImports(code: string, filename: string) {
+export function componentImports(root: AST.Root | null) {
   const found = new Map<string, string>();
-  if (!/\.svelte["']/u.test(code)) {
-    return found;
-  }
-  const statements = importDeclarations(parsed(code, filename));
+  const statements = importDeclarations(root);
   for (const statement of statements) {
     collectComponentImport(statement, found);
   }
@@ -407,18 +397,22 @@ function removeImport(root: AST.Root, name: string, page: MagicString) {
  * adopts its server HTML instead of hydrating it. In the browser, the
  * component's code moves to its own chunk.
  */
-export function adoptStatics(
-  code: string,
-  filename: string,
-  target: "client" | "server",
-  statics: ReadonlyMap<string, StaticSite>,
-  host: string,
-): { code: string; map: ReturnType<MagicString["generateMap"]> } | null {
-  if (statics.size === 0) {
-    return null;
-  }
-  const root = parsed(code, filename);
-  if (root == null) {
+export function adoptStatics({
+  code,
+  filename,
+  root,
+  target,
+  statics,
+  host,
+}: {
+  code: string;
+  filename: string;
+  root: AST.Root | null;
+  target: "client" | "server";
+  statics: ReadonlyMap<string, StaticSite>;
+  host: string;
+}): { code: string; map: ReturnType<MagicString["generateMap"]> } | null {
+  if (root == null || statics.size === 0) {
     return null;
   }
   const islands = islandNames(root);

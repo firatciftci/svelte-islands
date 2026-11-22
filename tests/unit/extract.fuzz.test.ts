@@ -251,7 +251,12 @@ async function renderVariant(
   const registry: Array<string> = [];
   const imports: Array<string> = [];
   if (variant !== "original") {
-    const extracted = extract(page, file, "Page.svelte", variant);
+    const extracted = extract({
+      code: page,
+      filename: file,
+      name: "Page.svelte",
+      target: variant,
+    });
     if (extracted == null) {
       throw new Error("expected islands");
     }

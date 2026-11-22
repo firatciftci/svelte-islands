@@ -1,13 +1,16 @@
 import type { AST } from "svelte/compiler";
 import MagicString from "magic-string";
 import { createHash } from "node:crypto";
-import { parse } from "svelte/compiler";
+import type { Node } from "./ast.js";
+import {
+  asNode,
+  children,
+  isComponent,
+  isNode,
+  nodesOf,
+  parseSvelte,
+} from "./ast.js";
 import { coded } from "./errors.js";
-
-export type Node = { type: string; start: number; end: number } & Record<
-  string,
-  unknown
->;
 
 type Imported = {
   source: string;
@@ -60,22 +63,6 @@ class Scope {
   }
 }
 
-const SKIPPED_KEYS = new Set([
-  "type",
-  "start",
-  "end",
-  "loc",
-  "range",
-  "typeAnnotation",
-  "returnType",
-  "typeParameters",
-  "typeArguments",
-  "leadingComments",
-  "trailingComments",
-  "metadata",
-  "decorators",
-]);
-
 const TYPE_WRAPPERS = new Set([
   "TSAsExpression",
   "TSSatisfiesExpression",
@@ -94,53 +81,14 @@ const RUNES = new Set([
   "$host",
 ]);
 
-export function asNode(value: object): Node {
-  return value as Node;
-}
-
-export function nodesOf(values: ReadonlyArray<object>): Array<Node> {
-  return values.map((value) => asNode(value));
-}
-
 function isSnippetBlock(node: Node): node is Node & AST.SnippetBlock {
   return node.type === "SnippetBlock";
-}
-
-export function isComponent(node: Node): node is Node & AST.Component {
-  return node.type === "Component";
 }
 
 function isElement(
   node: Node,
 ): node is Node & (AST.RegularElement | AST.SvelteElement) {
   return node.type === "RegularElement" || node.type === "SvelteElement";
-}
-
-export function isNode(value: unknown): value is Node {
-  return (
-    typeof value === "object" &&
-    value != null &&
-    typeof (value as { type?: unknown }).type === "string"
-  );
-}
-
-export function children(node: Node): Array<Node> {
-  const found: Array<Node> = [];
-  for (const [key, value] of Object.entries(node)) {
-    if (SKIPPED_KEYS.has(key)) {
-      continue;
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (isNode(item)) {
-          found.push(item);
-        }
-      }
-    } else if (isNode(value)) {
-      found.push(value);
-    }
-  }
-  return found;
 }
 
 function namesOf(pattern: Node | null | undefined, into: Array<string> = []) {
@@ -1722,25 +1670,36 @@ export type Extracted = {
  * marks each island for the server build so shell pages can boot it.
  *
  * @param code The component's source.
+ * @param root The parse of `code`, when the caller already has one.
  * @param filename The component's path, used for the island modules' paths.
  * @param name The component's path relative to the project, used for stable ids.
  * @param target Which build this is for.
  * @returns The rewritten component and its island modules, or `null` if it has no islands.
  */
-export function extract(
-  code: string,
-  filename: string,
-  name: string,
-  target: "client" | "server",
+export function extract({
+  code,
+  filename,
+  root = parseSvelte(code, filename),
+  name,
+  target,
   isDev = false,
   isShellPage = false,
-  statics: ReadonlySet<string> = new Set(),
-  allowed: ReadonlyArray<string> = [],
-): Extracted | null {
+  statics = new Set(),
+  allowed = [],
+}: {
+  code: string;
+  filename: string;
+  root?: AST.Root;
+  name: string;
+  target: "client" | "server";
+  isDev?: boolean;
+  isShellPage?: boolean;
+  statics?: ReadonlySet<string>;
+  allowed?: ReadonlyArray<string>;
+}): Extracted | null {
   if (!code.includes("svelte-islands")) {
     return null;
   }
-  const root = parse(code, { modern: true, filename });
   const { scope: top, islands } = scriptScope([root.module, root.instance]);
   if (islands.size === 0) {
     return null;
@@ -2240,7 +2199,7 @@ function scriptModule(
     root.module == null ? "" : code.slice(root.module.start, root.module.end),
     `${open}\nimport { getContext as ${getContext}, getAllContexts as ${getAllContexts} } from "svelte";${code.slice(content.start, content.end)}\n${getContext}(Symbol.for("svelte-islands:expose"))?.({ ${members.join(", ")} }, ${getAllContexts}());\n</script>\n`,
   ].join("\n");
-  const parsed = parse(composed, { modern: true, filename });
+  const parsed = parseSvelte(composed, filename);
   const text = new MagicString(composed);
   pruneComposedImports(parsed, composed, text);
   const source = text.toString();
