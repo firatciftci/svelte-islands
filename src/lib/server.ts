@@ -29,6 +29,7 @@ import { coded } from "./errors.js";
 import Frame from "./frame.svelte";
 import { hash } from "./hash.js";
 import { ROWS, STREAM, SWAP } from "./inline.js";
+import { bound, weighed } from "./lru.js";
 import { isPackable, pack, plainKey } from "./pack.js";
 import {
   deserialize,
@@ -145,8 +146,10 @@ type Digest = { text: string; hash: string };
 
 const DIGESTS_LIMIT = 4 * 1024 * 1024;
 
-const byContent = new Map<string, Digest>();
-const recent = new Map<string, string>();
+const byContent = weighed<Digest>(
+  (key, made) => key.length + made.text.length,
+  () => DIGESTS_LIMIT,
+);
 type Exemplar = { html: string; at: number; version: string };
 const exemplars = new Map<string, Map<string, Exemplar>>();
 const asked = new Set<string>();
@@ -178,10 +181,6 @@ const PAGES = 4096;
 const VIEWS = 256;
 const freshPages = new Set<string>();
 const barren = new Map<string, number>();
-const squeezed = new Map<
-  string,
-  { size: number; work: Promise<Uint8Array<ArrayBuffer> | null> }
->();
 const outlines = new Map<string, string>();
 const hollow = new Map<string, { count: number; at: number }>();
 export type Speculation = "prefetch" | "prerender" | false;
@@ -215,31 +214,21 @@ const config: {
   viewTransitions: false,
   streamTimeout: 10_000,
 };
-const state: {
-  held: number;
-  remembered: number;
-  squeezed: number;
-  names: Promise<unknown> | null;
-} = { held: 0, remembered: 0, squeezed: 0, names: null };
+const state: { names: Promise<unknown> | null } = { names: null };
+const recent = weighed<string>(
+  (_, text) => text.length,
+  () => (building ? Infinity : config.memory),
+);
+const squeezed = weighed<{
+  size: number;
+  work: Promise<Uint8Array<ArrayBuffer> | null>;
+}>(
+  (_, { size }) => size,
+  () => config.memory / 4,
+);
 const limits = () => config.rebuild ?? REBUILD_DEFAULTS;
 const turns = gate(limits);
 const rebuild = rebuilds<Map<string, Digest>>(limits, { turns });
-
-function bound(
-  kept: {
-    size: number;
-    keys: () => Iterable<string>;
-    delete: (key: string) => boolean;
-  },
-  most: number,
-) {
-  for (const oldest of kept.keys()) {
-    if (kept.size <= most) {
-      break;
-    }
-    kept.delete(oldest);
-  }
-}
 
 function hashOf(text: string) {
   return hash(text, 22);
@@ -254,11 +243,11 @@ function digest(value: unknown, isPrivate: boolean) {
   if (key == null || found == null) {
     const made = digested(serialize(value));
     if (key != null) {
-      remember(key, made);
+      byContent.set(key, made);
     }
     return made;
   }
-  remember(key, found);
+  byContent.set(key, found);
   return found;
 }
 
@@ -266,39 +255,10 @@ function digested(text: string) {
   return { text, hash: hashOf(text) };
 }
 
-function remember(key: string, made: Digest) {
-  if (byContent.delete(key)) {
-    byContent.set(key, made);
-    return;
-  }
-  byContent.set(key, made);
-  state.remembered += key.length + made.text.length;
-  for (const [oldest, kept] of byContent) {
-    if (state.remembered <= DIGESTS_LIMIT) {
-      break;
-    }
-    byContent.delete(oldest);
-    state.remembered -= oldest.length + kept.text.length;
-  }
-}
-
 function hold({ hash, text }: Digest) {
   const known = recent.get(hash);
-  if (known != null) {
-    recent.delete(hash);
-    recent.set(hash, known);
-    return false;
-  }
-  recent.set(hash, text);
-  state.held += text.length;
-  for (const [oldest, kept] of recent) {
-    if (building || state.held <= config.memory) {
-      break;
-    }
-    recent.delete(oldest);
-    state.held -= kept.length;
-  }
-  return true;
+  recent.set(hash, known ?? text);
+  return known == null;
 }
 
 function write(key: string, text: string, event: RequestEvent | null) {
@@ -415,13 +375,8 @@ function outlined(identity: string, html: () => string | null, view?: string) {
       hollow.delete(view);
     }
   }
-  if (outlines.size >= OUTLINES) {
-    const oldest = outlines.keys().next();
-    if (!oldest.done) {
-      outlines.delete(oldest.value);
-    }
-  }
   outlines.set(identity, made);
+  bound(outlines, OUTLINES);
   return made;
 }
 
@@ -1720,15 +1675,7 @@ async function squeeze(file: string, text: string) {
     squeezed.delete(file);
     return null;
   }
-  entry.size = result.length;
-  state.squeezed += result.length;
-  for (const [oldest, { size }] of squeezed) {
-    if (state.squeezed <= config.memory / 4) {
-      break;
-    }
-    squeezed.delete(oldest);
-    state.squeezed -= size;
-  }
+  squeezed.set(file, { ...entry, size: result.length });
   return result;
 }
 

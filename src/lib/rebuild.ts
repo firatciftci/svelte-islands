@@ -1,3 +1,5 @@
+import { bound } from "./lru.js";
+
 /** Limits on rerunning a page to recover a part that's missing from memory and the store. */
 export type RebuildOptions = {
   /** How many pages can rerun at once. The default is `4`. */
@@ -82,12 +84,7 @@ export function rebuilds<T>(
     }
     settled.delete(key);
     settled.set(key, now() + cooldown);
-    for (const oldest of settled.keys()) {
-      if (settled.size <= REMEMBERED) {
-        break;
-      }
-      settled.delete(oldest);
-    }
+    bound(settled, REMEMBERED);
   }
 
   function isCooling(key: string) {
