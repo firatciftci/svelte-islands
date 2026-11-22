@@ -412,7 +412,7 @@ describe("the Vite plugin", () => {
     ).toBeNull();
   });
 
-  it("parses a component's source once across the static and island passes", async () => {
+  it("parses a component once, and again only after extraction rewrites it", async () => {
     const root = scratch();
     const lib = path.join(root, "src/lib");
     mkdirSync(lib, { recursive: true });
@@ -435,6 +435,7 @@ describe("the Vite plugin", () => {
     const page = path.join(root, "src/routes/+page.svelte");
     const plain = `<script>\n  import Card from "$lib/Card.svelte";\n</script>\n\n<Card />\n`;
     const island = `<script>\n  import { Island } from "svelte-islands";\n  import Card from "$lib/Card.svelte";\n  let { data } = $props();\n</script>\n\n<Card />\n<Island part={data.rows}>{#snippet children(rows)}<p>{rows.length}</p>{/snippet}</Island>\n`;
+    const counts: Array<number> = [];
     for (const code of [plain, island]) {
       parsed.sources.length = 0;
       const extracted = (await call(
@@ -444,11 +445,17 @@ describe("the Vite plugin", () => {
         code,
         page,
       )) as { code: string } | null;
-      await call(adopt, "transform", context, extracted?.code ?? code, page);
-      expect(parsed.sources.filter((source) => source === code)).toHaveLength(
-        1,
+      const transformed = extracted?.code ?? code;
+      await call(adopt, "transform", context, transformed, page);
+      const pages = parsed.sources.filter((source) =>
+        source.startsWith("<script>"),
       );
+      expect(pages).toEqual(
+        transformed === code ? [code] : [code, transformed],
+      );
+      counts.push(pages.length);
     }
+    expect(counts).toEqual([1, 2]);
   });
 
   it("leaves a component it can't parse to Svelte's own error", async () => {
