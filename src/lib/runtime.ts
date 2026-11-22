@@ -58,9 +58,10 @@ export type Claimed = {
 };
 
 function keep(hash: string, value: unknown, bytes: number) {
+  state.held += bytes - (values.get(hash)?.bytes ?? 0);
+  values.delete(hash);
   values.set(hash, { value, bytes });
   arrivals.bump();
-  state.held += bytes;
   for (const [oldest, kept] of values) {
     if (oldest === hash || state.held <= BUDGET) {
       break;

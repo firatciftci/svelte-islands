@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Part } from "#lib/part.js";
+import { Part, serialize } from "#lib/part.js";
 
 const KIB = 1024;
 
@@ -281,5 +281,39 @@ describe("find in page", () => {
     whenWanted(later);
     await settled();
     expect(later).not.toHaveBeenCalled();
+  });
+});
+
+describe("the part cache", () => {
+  it("counts a part once when a blocking read races its request", async () => {
+    const MIB = 1024 ** 2;
+    let finish = (_: Response) => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Promise<Response>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    );
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class {
+        status = 200;
+        responseText = serialize({ rows: 1 });
+        open() {}
+        send() {}
+      },
+    );
+    const { load, loadNow, peek } = await fresh();
+    const small = made("small", 20 * MIB);
+    const large = made("large", 40 * MIB);
+    const loading = load(small);
+    expect(loadNow(small)).toStrictEqual({ value: { rows: 1 } });
+    finish(new Response(serialize({ rows: 1 })));
+    await loading;
+    expect(loadNow(large)).not.toBeNull();
+    expect(peek(small)).not.toBeNull();
   });
 });
