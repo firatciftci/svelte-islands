@@ -237,7 +237,8 @@ describe("rebuilding a missing part", () => {
 
 describe("find in page", () => {
   function pressFind() {
-    for (const listener of listeners.get("keydown") ?? []) {
+    const pressed = listeners.get("keydown") ?? [];
+    for (const listener of pressed) {
       listener(
         Object.assign(new Event("keydown"), { key: "f", metaKey: true }),
       );
@@ -262,7 +263,8 @@ describe("find in page", () => {
     ]) {
       whenWanted(() => {});
       pressFind();
-      for (const listener of listeners.get(event.type) ?? []) {
+      const heard = listeners.get(event.type) ?? [];
+      for (const listener of heard) {
         listener(event);
       }
       const later = vi.fn();
@@ -287,15 +289,10 @@ describe("find in page", () => {
 describe("the part cache", () => {
   it("counts a part once when a blocking read races its request", async () => {
     const MIB = 1024 ** 2;
-    let finish = (_: Response) => {};
+    const response = Promise.withResolvers<Response>();
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Promise<Response>((resolve) => {
-            finish = resolve;
-          }),
-      ),
+      vi.fn(async () => response.promise),
     );
     vi.stubGlobal(
       "XMLHttpRequest",
@@ -311,7 +308,7 @@ describe("the part cache", () => {
     const large = made("large", 40 * MIB);
     const loading = load(small);
     expect(loadNow(small)).toStrictEqual({ value: { rows: 1 } });
-    finish(new Response(serialize({ rows: 1 })));
+    response.resolve(new Response(serialize({ rows: 1 })));
     await loading;
     expect(loadNow(large)).not.toBeNull();
     expect(peek(small)).not.toBeNull();

@@ -13,6 +13,7 @@ import {
   it,
   vi,
 } from "vitest";
+import type { Fresh } from "#lib/part.js";
 import type { Body, Wake } from "#lib/wake.js";
 import { Part } from "#lib/part.js";
 import { Gone } from "#lib/runtime.js";
@@ -26,8 +27,9 @@ const fake = vi.hoisted(() => ({
   failure: null as Error | null,
   holding: false,
   release: () => {},
-  markup: "" as string | Error,
-  fresh: null as unknown,
+  markup: null as Error | null,
+  fresh: null as Fresh | null,
+  html: "",
   now: false,
   wants: [] as Array<(want: string) => void>,
 }));
@@ -94,10 +96,10 @@ vi.mock("#lib/runtime.js", () => {
       return nothing;
     },
     markupOf: async () => {
-      if (fake.markup instanceof Error) {
+      if (fake.markup != null) {
         throw fake.markup;
       }
-      return fake.markup;
+      return fake.html;
     },
     markupNow: () => null,
     STREAMED: "~",
@@ -217,7 +219,8 @@ beforeEach(() => {
   fake.failure = null;
   fake.holding = false;
   fake.release = () => {};
-  fake.markup = "";
+  fake.markup = null;
+  fake.html = "";
   fake.fresh = null;
   fake.now = false;
   fake.wants = [];
@@ -401,7 +404,7 @@ describe("a deferred island", () => {
   it("puts the deferred HTML in place of the skeleton, then waits to hydrate it", async () => {
     const part = partOf("rows", 2);
     const target = islandWith(`<div class="island-shell"></div>`, "deferred");
-    fake.markup = serverHtml(2);
+    fake.html = serverHtml(2);
     activate(
       target,
       "deferred",

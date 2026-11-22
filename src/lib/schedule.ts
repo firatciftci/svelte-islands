@@ -1,8 +1,8 @@
 import { on } from "svelte/events";
 import type { Strategy } from "./part.js";
-import { strategiesOf } from "./part.js";
 import { boxes } from "./fit.js";
 import { idle } from "./idle.js";
+import { strategiesOf } from "./part.js";
 
 const MARGIN = "320px";
 const INTENTS = ["pointerover", "pointerdown", "focusin", "touchstart"];

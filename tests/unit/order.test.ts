@@ -11,9 +11,10 @@ describe("server rendering order", () => {
     };
     const log: Array<string> = [];
     const { body } = await render(Ordered, { props: { log } });
-    const order = [...body.matchAll(/<i>([^<]*)<\/i>/gu)].map(
-      ([, name]) => name,
-    );
+    const order = body
+      .matchAll(/<i>([^<]*)<\/i>/gu)
+      .map(([, name]) => name)
+      .toArray();
     expect(log).toStrictEqual(["awaited", "after", "each 20", "each 0"]);
     expect(order).toStrictEqual(log);
   });

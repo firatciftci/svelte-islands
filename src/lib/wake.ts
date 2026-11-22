@@ -523,12 +523,13 @@ function client(target: HTMLElement, wake: Wake, control: Control) {
     target.getAttribute("aria-busy") === "true"
       ? nothing
       : wanted(control, () => {
-          if (loadedNow(wake) != null) {
-            stop();
-            job?.cancel();
-            wake.onRelease();
-            flushSync();
+          if (loadedNow(wake) == null) {
+            return;
           }
+          stop();
+          job?.cancel();
+          wake.onRelease();
+          flushSync();
         });
   return () => {
     job?.cancel();

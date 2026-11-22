@@ -1,6 +1,6 @@
+import { dev, version } from "$app/env";
 import type { Shell } from "./part.js";
 import type { SentContext, SentIsland, SentPage } from "./wire.js";
-import { dev, version } from "$app/env";
 import { coded } from "./errors.js";
 import { serialize } from "./part.js";
 import { warnOnce } from "./warnings.js";
