@@ -8,6 +8,10 @@ minimumReleaseAgeExclude:
 
 engineStrict: true
 
+overrides:
+  katex: ^0.19.1
+  minimatch: ^11.0.9
+
 allowBuilds:
   esbuild: true
   sharp: false
