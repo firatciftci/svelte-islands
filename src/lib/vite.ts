@@ -385,8 +385,12 @@ export function islands({
       return false;
     }
     const id = `/${relative.split(path.sep).filter(Boolean).join("/")}`;
+    return routes()[id] === false;
+  }
+
+  function routes() {
     routeCsr ??= csrRoutes(kit.routes);
-    return routeCsr[id] === false;
+    return routeCsr;
   }
 
   function transportOptions() {
@@ -573,7 +577,8 @@ export function islands({
   }
 
   const refresh = () => {
-    Object.assign(globalThis, { [CSR_GLOBAL]: csrRoutes(kit.routes) });
+    routeCsr = null;
+    Object.assign(globalThis, { [CSR_GLOBAL]: routes() });
   };
 
   return [
@@ -587,7 +592,6 @@ export function islands({
           if (!ROUTE_FILE.test(file)) {
             return;
           }
-          routeCsr = null;
           refresh();
         });
       },
@@ -866,8 +870,8 @@ export function islands({
       transform: {
         filter: { code: CSR_DEFINE },
         handler(code: string) {
-          const routes = `(${JSON.stringify(csrRoutes(kit.routes))})`;
-          return code.replaceAll(CSR_DEFINE, () => routes);
+          const map = `(${JSON.stringify(routes())})`;
+          return code.replaceAll(CSR_DEFINE, () => map);
         },
       },
     },

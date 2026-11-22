@@ -10,6 +10,7 @@ import type * as ServerModule from "#lib/server.js";
 import type { Store } from "#lib/server.js";
 import { sized } from "#lib/sizes.js";
 import { skeletonize } from "#lib/skeleton.js";
+import { CSR_GLOBAL } from "#lib/wire.js";
 
 const SMALL = "<ul><li>a</li></ul>";
 const BIG = "<ol><li>a</li><li>b</li></ol>";
@@ -549,16 +550,12 @@ describe("the part server", () => {
   });
 
   describe("the warning about per-visitor data", () => {
-    const routes = globalThis as {
-      __svelteIslandsCsr?: Record<string, boolean | null>;
-    };
-
     afterEach(() => {
-      delete routes.__svelteIslandsCsr;
+      vi.unstubAllGlobals();
     });
 
     async function developing() {
-      routes.__svelteIslandsCsr = {};
+      vi.stubGlobal(CSR_GLOBAL, {});
       vi.resetModules();
       vi.doMock("$app/env", () => ({
         dev: true,
@@ -1121,16 +1118,12 @@ describe("pages without SvelteKit's client", () => {
   });
 
   describe("the route map", () => {
-    const routes = globalThis as {
-      __svelteIslandsCsr?: Record<string, boolean | null>;
-    };
-
     afterEach(() => {
-      delete routes.__svelteIslandsCsr;
+      vi.unstubAllGlobals();
     });
 
     it("decides a shell page from the route's csr, not the HTML", async () => {
-      routes.__svelteIslandsCsr = { "/page": false };
+      vi.stubGlobal(CSR_GLOBAL, { "/page": false });
       const html = await page(
         server.islandsHandle(),
         `<head></head><body>${KIT}</body>`,
@@ -1142,7 +1135,7 @@ describe("pages without SvelteKit's client", () => {
     });
 
     it("falls back to the HTML for a route it couldn't read", async () => {
-      routes.__svelteIslandsCsr = { "/page": null };
+      vi.stubGlobal(CSR_GLOBAL, { "/page": null });
       const html = await page(
         server.islandsHandle(),
         `<head></head><body>${KIT}</body>`,
@@ -1156,7 +1149,7 @@ describe("pages without SvelteKit's client", () => {
     it("warns once in dev when the HTML disagrees", async () => {
       await load(true);
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      routes.__svelteIslandsCsr = { "/page": true };
+      vi.stubGlobal(CSR_GLOBAL, { "/page": true });
       const handler = server.islandsHandle();
       for (const _ of [1, 2]) {
         const html = await page(handler, "<head></head><body></body>", () => {
@@ -1373,7 +1366,7 @@ describe("pages without SvelteKit's client", () => {
       version: "test",
     }));
     server = await import("#lib/server.js");
-    Object.assign(globalThis, { __svelteIslandsCsr: {} });
+    vi.stubGlobal(CSR_GLOBAL, {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const handler = server.islandsHandle();
     const event = eventFor("/page");
@@ -1386,7 +1379,7 @@ describe("pages without SvelteKit's client", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain("islands_handle_twice");
     warn.mockRestore();
-    Reflect.deleteProperty(globalThis, "__svelteIslandsCsr");
+    vi.unstubAllGlobals();
   });
 
   it("make fresh parts from the fallback, without reading, outside a fresh request", async () => {
