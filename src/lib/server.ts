@@ -1,7 +1,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle } from "@sveltejs/kit/hooks";
 import type { Snippet } from "svelte";
-import { building, dev, version } from "$app/env";
+import { building, dev } from "$app/env";
 import { asset } from "$app/paths";
 import { getRequestEvent } from "$app/server";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -18,7 +18,7 @@ import type {
 } from "./part.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
-import type { SentContext, SentIsland, SentPage } from "./wire.js";
+import type { SentContext } from "./wire.js";
 import { coded } from "./errors.js";
 import { exemplarStore } from "./exemplars.js";
 import Frame from "./frame.svelte";
@@ -37,12 +37,14 @@ import {
   transportClaims,
   usePacker,
 } from "./part.js";
+import { payloadOf, sendable, sendableContexts } from "./payload.js";
 import { deadline, gate, REBUILD_DEFAULTS, rebuilds } from "./rebuild.js";
 import { needsOf, reading, STREAMED, trackReadsWith } from "./runtime.js";
 import { isKeyRandom, signed, useKeys, verified } from "./signing.js";
 import { fallback } from "./skeletons.js";
 import { startTracing, traced, tracedAsync } from "./trace.js";
-import { CSR_GLOBAL, PAYLOAD_ID, SCOPE_KEY, STREAM_CALL } from "./wire.js";
+import { warnOnce } from "./warnings.js";
+import { CSR_GLOBAL, PAYLOAD_ID, STREAM_CALL } from "./wire.js";
 
 class Packed {
   readonly text: string;
@@ -75,7 +77,6 @@ usePacker(
 export type { RebuildOptions } from "./rebuild.js";
 export type { Store } from "./stores.js";
 
-const KIT_CONTEXTS = new Set(["__request__", "__svelte__"]);
 const TOKEN = "x-svelte-islands-token";
 const FRESH = "x-svelte-islands-fresh";
 const PRIVATE = "private, no-store";
@@ -162,8 +163,6 @@ const requests = new WeakMap<
 >();
 const streamReads = new AsyncLocalStorage<Set<Part>>();
 trackReadsWith(() => streamReads.getStore());
-const warned = new Set<string>();
-const WARNINGS = 256;
 const PAGES = 4096;
 const freshPages = new Set<string>();
 const barren = new Map<string, number>();
@@ -293,15 +292,6 @@ function track(locals: object) {
     requests.set(locals, found);
   }
   return found;
-}
-
-function warnOnce(key: string, log: () => void) {
-  if (warned.has(key)) {
-    return;
-  }
-  warned.add(key);
-  bound(warned, WARNINGS);
-  log();
 }
 
 function current() {
@@ -1037,228 +1027,16 @@ function rulesFor(mode: "prefetch" | "prerender", nonce: string | null) {
   return `<script type="speculationrules"${attribute("nonce", nonce)}>${JSON.stringify(rules)}</script>`;
 }
 
-type Marker = {
-  instance: object;
-  own: ReadonlyArray<string>;
-  script?: string | null;
-  live?: ReadonlyArray<string>;
-};
-
-const SCOPE = Symbol.for(SCOPE_KEY);
-
-function isMarked(value: unknown): value is Marker {
-  return (
-    typeof value === "object" &&
-    value != null &&
-    "instance" in value &&
-    "own" in value &&
-    Array.isArray(value.own)
-  );
-}
-
-function sendable(value: unknown, checked: Map<unknown, boolean>) {
-  const known = checked.get(value);
-  if (known != null) {
-    return known;
-  }
-  let isSendable = true;
-  try {
-    serialize(value, true);
-  } catch {
-    isSendable = false;
-  }
-  checked.set(value, isSendable);
-  return isSendable;
-}
-
-function markerOf(island: Shell) {
-  const marked: unknown =
-    island.scope == null ? null : Reflect.get(island.scope, SCOPE);
-  return isMarked(marked) ? marked : null;
-}
-
-function valuesOf(
-  island: Shell,
-  checked: Map<unknown, boolean>,
-  live: ReadonlySet<string>,
-) {
-  if (island.scope == null) {
-    return null;
-  }
-  const values: Record<string, unknown> = {};
-  for (const name of Object.keys(island.scope)) {
-    if (live.has(name)) {
-      continue;
-    }
-    const value: unknown = Reflect.get(island.scope, name);
-    if (!sendable(value, checked)) {
-      const held =
-        typeof value === "function"
-          ? "a function"
-          : "a value that can't be serialized";
-      throw new Error(
-        coded(
-          "islands_shell_value",
-          `The island for part("${island.part.name}") reads \`${name}\` from the page, and it holds ${held}. On a page with csr = false, an island gets a copy of each page value it reads, so \`${name}\` can't reach it. Define it in a module the island imports, or move it inside the island's snippet.`,
-        ),
-      );
-    }
-    values[name] = value;
-  }
-  return values;
-}
-
-function nameOf(key: unknown) {
-  if (typeof key === "string") {
-    return key;
-  }
-  return typeof key === "symbol" ? Symbol.keyFor(key) : undefined;
-}
-
-function sendableContexts(
-  context: Map<unknown, unknown>,
-  checked: Map<unknown, boolean>,
-) {
-  const kept: SentContext = [];
-  const dropped: Array<string> = [];
-  for (const [key, value] of context) {
-    if (typeof key === "string" && KIT_CONTEXTS.has(key)) {
-      continue;
-    }
-    const name = nameOf(key);
-    if (name == null || !sendable(value, checked)) {
-      dropped.push(typeof key === "string" ? `"${key}"` : String(key));
-      continue;
-    }
-    kept.push([typeof key === "symbol", name, value]);
-  }
-  return { kept, dropped };
-}
-
-function contextsOf(island: Shell, checked: Map<unknown, boolean>) {
-  const { kept, dropped } = sendableContexts(island.context, checked);
-  if (dev && dropped.length > 0) {
-    warnOnce(`contexts:${dropped.join(", ")}`, () =>
-      console.warn(
-        coded(
-          "islands_shell_context",
-          `On a page with csr = false, an island only gets contexts whose keys are strings or Symbol.for() keys and whose values can be serialized, so the island for part("${island.part.name}") won't get ${dropped.join(", ")}. Use context() from svelte-islands for a key that reaches it.`,
-        ),
-      ),
-    );
-  }
-  return kept;
-}
-
-function scriptOf(
-  shells: ReadonlyArray<Shell>,
-  checked: Map<unknown, boolean>,
-) {
-  for (const island of shells) {
-    const marked = markerOf(island);
-    if (marked?.script == null || island.page == null) {
-      continue;
-    }
-    const page = island.page();
-    if (sendable(page, checked)) {
-      return { id: marked.script, page, context: contextsOf(island, checked) };
-    }
-    if (dev) {
-      warnOnce(`script:${marked.script}`, () =>
-        console.warn(
-          coded(
-            "islands_shell_script",
-            `The page around the island for part("${island.part.name}") has data that can't be serialized, so its script can't run in the browser, and its islands get a copy of each page value they read instead. Keep the page's data to values SvelteKit could serialize.`,
-          ),
-        ),
-      );
-    }
-    return null;
-  }
-  return null;
-}
-
 function shellOf(shells: ReadonlyArray<Shell>, nonce: string | null) {
   const boot = bootOf();
   const files = boot?.files ?? [];
-  if (files.length === 0 || shells.length === 0) {
-    return null;
-  }
-  const checked = new Map<unknown, boolean>();
-  const islands: SentPage["islands"] = [];
-  const instances = new Map<object, number>();
-  const scopes: Array<Record<string, unknown>> = [];
-  const script = scriptOf(shells, checked);
-  const liveOf = (island: Shell) => {
-    const marked = markerOf(island);
-    return script != null && marked?.script === script.id
-      ? new Set(marked.live)
-      : new Set<string>();
-  };
-  const scopeFor = (
-    island: Shell,
-    values: Record<string, unknown> | null,
-    live: ReadonlySet<string>,
-  ): SentIsland["scope"] => {
-    if (values == null) {
-      return null;
-    }
-    const marked = markerOf(island);
-    const sent: NonNullable<SentIsland["scope"]> = {
-      at: null,
-      names: [],
-      own: {},
-      live: [...live],
-    };
-    let shared: Record<string, unknown> | null = null;
-    if (marked != null) {
-      sent.at = instances.get(marked.instance) ?? scopes.length;
-      if (sent.at === scopes.length) {
-        instances.set(marked.instance, sent.at);
-        scopes.push({});
-      }
-      shared = scopes[sent.at] ?? null;
-    }
-    for (const [name, value] of Object.entries(values)) {
-      if (shared == null || marked?.own.includes(name)) {
-        sent.own[name] = value;
-      } else {
-        shared[name] = value;
-        sent.names.push(name);
-      }
-    }
-    return sent;
-  };
-  for (const island of shells) {
-    const live = liveOf(island);
-    let values: Record<string, unknown> | null;
-    try {
-      values = valuesOf(island, checked, live);
-    } catch (error) {
-      if (dev || !(error instanceof Error)) {
-        throw error;
-      }
-      const { message } = error;
-      warnOnce(message, () => console.error(message));
-      islands.push(island.part.hash);
-      continue;
-    }
-    const { page: _page, ...sent } = island;
-    islands.push({
-      ...sent,
-      scope: scopeFor(island, values, live),
-      context: contextsOf(island, checked),
-    });
-  }
-  if (islands.every((island) => typeof island === "string")) {
+  const sent = files.length === 0 ? null : payloadOf(shells);
+  if (sent == null) {
     return null;
   }
   const [entry = ""] = files;
-  const data = serialize({ scopes, islands, script, version }, true).replaceAll(
-    "<",
-    String.raw`\u003c`,
-  );
-  const own = script == null ? [] : (boot?.scripts[script.id] ?? []);
+  const data = serialize(sent, true).replaceAll("<", String.raw`\u003c`);
+  const own = sent.script == null ? [] : (boot?.scripts[sent.script.id] ?? []);
   return {
     head: [
       ...files.map(
