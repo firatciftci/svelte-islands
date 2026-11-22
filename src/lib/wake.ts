@@ -2,34 +2,31 @@ import type { Snippet } from "svelte";
 import { flushSync, hydrate, mount, unmount } from "svelte";
 import type { Before } from "./fit.js";
 import type { Fresh, Part, Strategy } from "./part.js";
-import type { Options } from "./runtime.js";
+import type { Options } from "./schedule.js";
 import { coded } from "./errors.js";
 import { heightOf, learnFit, measureShell } from "./fit.js";
 import Frame from "./frame.svelte";
+import { intercept, keepFields } from "./held.js";
 import { idle } from "./idle.js";
 import { emit, isObserved, worked } from "./observe.js";
 import { quietly } from "./part.js";
 import {
   Gone,
-  intercept,
   isFirstGone,
   isPrefetched,
-  keepFields,
   load,
   loadNow,
   loadSoon,
   markupNow,
   markupOf,
-  onIntent,
   partsOf,
   prefetch,
-  schedule,
   STREAMED,
   streamedNow,
   streamedOf,
-  watch,
   whenWanted,
 } from "./runtime.js";
+import { onIntent, schedule, watch } from "./schedule.js";
 import { capture } from "./skeletons.js";
 
 export type Body = Snippet<[never, never]>;

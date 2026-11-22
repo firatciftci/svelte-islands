@@ -4,7 +4,8 @@ import type { Part } from "./part.js";
 import type { Body, Control, Wake } from "./wake.js";
 import type { SentContext, SentIsland, SentPage } from "./wire.js";
 import { deserialize, settings } from "./part.js";
-import { freshOf, holdSwaps, hydrationOf, partsOf } from "./runtime.js";
+import { freshOf, holdSwaps, partsOf } from "./runtime.js";
+import { hydrationOf } from "./schedule.js";
 import { awaken, codeOf, freshen, markupFor, render, reveal } from "./wake.js";
 import { EXPOSE_KEY, PAYLOAD_ID } from "./wire.js";
 

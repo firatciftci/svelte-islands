@@ -16,6 +16,11 @@ async function fresh() {
   return import("#lib/runtime.js");
 }
 
+async function freshSchedule() {
+  vi.resetModules();
+  return import("#lib/schedule.js");
+}
+
 function stubFetch() {
   const calls: Array<{ url: string; priority: unknown }> = [];
   vi.stubGlobal(
@@ -52,7 +57,7 @@ afterEach(() => {
 
 describe("strategiesOf", () => {
   it("takes one strategy or several", async () => {
-    const { strategiesOf } = await fresh();
+    const { strategiesOf } = await freshSchedule();
     expect(strategiesOf("idle")).toStrictEqual(["idle"]);
     expect(strategiesOf(["interaction", "idle"])).toStrictEqual([
       "interaction",
@@ -63,7 +68,7 @@ describe("strategiesOf", () => {
 
 describe("hydrationOf", () => {
   it("hydrates server HTML on interaction, and browser-rendered islands once visible", async () => {
-    const { hydrationOf } = await fresh();
+    const { hydrationOf } = await freshSchedule();
     expect(hydrationOf(undefined, false)).toStrictEqual(["interaction"]);
     expect(hydrationOf([], false)).toStrictEqual(["interaction"]);
     expect(hydrationOf(null, true)).toStrictEqual(["visible"]);
@@ -71,7 +76,7 @@ describe("hydrationOf", () => {
   });
 
   it("can't leave an island the browser rendered without its code", async () => {
-    const { hydrationOf } = await fresh();
+    const { hydrationOf } = await freshSchedule();
     expect(hydrationOf("never", false)).toStrictEqual(["never"]);
     expect(hydrationOf(["never", "idle"], true)).toStrictEqual(["visible"]);
   });
@@ -87,7 +92,7 @@ describe("loading on intent", () => {
   });
 
   it("runs once for each island the event happens inside", async () => {
-    const { onIntent } = await fresh();
+    const { onIntent } = await freshSchedule();
     const outer = { parentElement: null };
     const inner = { parentElement: outer };
     vi.stubGlobal("Element", Object);

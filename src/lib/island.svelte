@@ -27,17 +27,14 @@
     claim,
     freshOf,
     Gone,
-    hydrationOf,
     isFirstGone,
     load,
     loadNow,
     partsOf,
     peek,
-    schedule,
-    strategiesOf,
-    watch,
     whenWanted,
   } from "./runtime.js";
+  import { hydrationOf, schedule, strategiesOf, watch } from "./schedule.js";
   import { capture, shellOf } from "./skeletons.js";
   import {
     awaken,

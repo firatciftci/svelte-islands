@@ -32,18 +32,20 @@ vi.mock("#lib/skeletons.js", () => ({ capture: () => () => {} }));
 
 vi.mock("#lib/idle.js", () => ({ idle: () => () => {} }));
 
-vi.mock("#lib/runtime.js", () => {
-  class Gone extends Error {}
-  const value = async (part: { name: string }) => {
-    fake.loaded.push(part.name);
-    if (fake.failure != null) {
-      throw fake.failure;
-    }
-    return fake.values.get(part.name);
-  };
+vi.mock("#lib/held.js", () => ({
+  intercept: () => ({
+    isHolding: () => fake.holding,
+    release: () => {
+      fake.release();
+    },
+    stop: () => {},
+  }),
+  keepFields: () => null,
+}));
+
+vi.mock("#lib/schedule.js", () => {
   const nothing = () => {};
   return {
-    Gone,
     watch: (
       _element: Element,
       when: unknown,
@@ -63,24 +65,30 @@ vi.mock("#lib/runtime.js", () => {
       run();
       return { hurry: nothing, cancel: nothing };
     },
+    onIntent: () => nothing,
+  };
+});
+
+vi.mock("#lib/runtime.js", () => {
+  class Gone extends Error {}
+  const value = async (part: { name: string }) => {
+    fake.loaded.push(part.name);
+    if (fake.failure != null) {
+      throw fake.failure;
+    }
+    return fake.values.get(part.name);
+  };
+  const nothing = () => {};
+  return {
+    Gone,
     load: value,
     loadSoon: value,
     loadNow: () => null,
-    intercept: () => ({
-      isHolding: () => fake.holding,
-      release: () => {
-        fake.release();
-      },
-      stop: nothing,
-    }),
-    keepFields: () => null,
     whenWanted: () => nothing,
     prefetch: nothing,
-    onIntent: () => nothing,
     partsOf: () => [],
     isFirstGone: () => true,
     isPrefetched: () => false,
-    heightOf: () => 0,
   };
 });
 

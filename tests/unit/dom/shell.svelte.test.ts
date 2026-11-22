@@ -1,6 +1,5 @@
 import { createRawSnippet, flushSync } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Runtime from "#lib/runtime.js";
 import type { Body, Wake } from "#lib/wake.js";
 import { Part, serialize } from "#lib/part.js";
 import { start } from "#lib/shell.svelte.js";
@@ -36,10 +35,9 @@ vi.mock("#lib/wake.js", () => {
   };
 });
 
-vi.mock("#lib/runtime.js", async (actual) => ({
+vi.mock("#lib/runtime.js", () => ({
   freshOf: async () => null,
   holdSwaps: () => {},
-  hydrationOf: (await actual<typeof Runtime>()).hydrationOf,
   partsOf: () => [],
 }));
 
