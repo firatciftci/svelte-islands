@@ -1,6 +1,5 @@
 import type { AST } from "svelte/compiler";
 import MagicString from "magic-string";
-import { createHash } from "node:crypto";
 import type { Node } from "./ast.js";
 import {
   asNode,
@@ -11,6 +10,7 @@ import {
   parseSvelte,
 } from "./ast.js";
 import { coded } from "./errors.js";
+import { hash } from "./hash.js";
 import { EXPOSE_KEY, SCOPE_KEY } from "./wire.js";
 
 type Imported = {
@@ -1508,10 +1508,6 @@ function headerEnd(snippet: AST.SnippetBlock, code: string) {
   return code.indexOf("}", code.indexOf(")", from)) + 1;
 }
 
-export function digest(text: string, length: number) {
-  return createHash("sha256").update(text).digest("base64url").slice(0, length);
-}
-
 function locateSnippet(island: AST.Component, at: Scope) {
   const inline = island.fragment.nodes.find(
     (node): node is AST.SnippetBlock =>
@@ -1709,7 +1705,7 @@ export function extract({
   const scriptBlocker = isShellPage
     ? scriptProblem(root, allowed)
     : "not a shell page";
-  const scriptId = scriptBlocker == null ? digest(`${name}:script`, 12) : null;
+  const scriptId = scriptBlocker == null ? hash(`${name}:script`, 12) : null;
   const live = new Map<string, boolean>();
   const freshBodies: Array<[id: string, file: string]> = [];
   const isServer = target === "server";
@@ -1758,7 +1754,7 @@ export function extract({
       );
       return false;
     }
-    const id = digest(`${name}:${modules.length}`, 12);
+    const id = hash(`${name}:${modules.length}`, 12);
     const scope =
       analysis.captures.size === 0
         ? ""
@@ -1809,7 +1805,7 @@ export function extract({
       isTypeScript,
     );
     const slash = filename.lastIndexOf("/") + 1;
-    const file = `${filename.slice(0, slash)}__island-${digest(source, 10)}-${filename.slice(slash)}`;
+    const file = `${filename.slice(0, slash)}__island-${hash(source, 10)}-${filename.slice(slash)}`;
     modules.push({ id, file, source });
     if (isServer) {
       freshBodies.push([id, file]);
@@ -2206,7 +2202,7 @@ function scriptModule(
   pruneComposedImports(parsed, composed, text);
   const source = text.toString();
   const slash = filename.lastIndexOf("/") + 1;
-  const file = `${filename.slice(0, slash)}__script-${digest(source, 10)}-${filename.slice(slash)}`;
+  const file = `${filename.slice(0, slash)}__script-${hash(source, 10)}-${filename.slice(slash)}`;
   return { id, file, source };
 }
 

@@ -19,7 +19,8 @@ import type { Speculation } from "./server.js";
 import type { StaticFacts, StaticSite } from "./statics.js";
 import { parseComponent } from "./ast.js";
 import { coded } from "./errors.js";
-import { digest, extract } from "./extract.js";
+import { extract } from "./extract.js";
+import { hash } from "./hash.js";
 import { csrRoutes } from "./routes.js";
 import { adoptStatics, componentImports, staticFacts } from "./statics.js";
 import { CSR_GLOBAL } from "./wire.js";
@@ -338,7 +339,7 @@ export function islands({
           .relative(root, resolved)
           .split(path.sep)
           .join("/");
-        found.set(local, { source, key: digest(relative, 10) });
+        found.set(local, { source, key: hash(relative, 10) });
       }
     }
     for (const file of visited) {

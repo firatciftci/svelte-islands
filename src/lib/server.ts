@@ -7,7 +7,6 @@ import { getRequestEvent } from "$app/server";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Buffer } from "node:buffer";
 import {
-  createHash,
   createHmac,
   randomBytes,
   randomUUID,
@@ -28,6 +27,7 @@ import type { Store } from "./stores.js";
 import type { SentContext, SentIsland } from "./wire.js";
 import { coded } from "./errors.js";
 import Frame from "./frame.svelte";
+import { hash } from "./hash.js";
 import { ROWS, STREAM, SWAP } from "./inline.js";
 import { isPackable, pack, plainKey } from "./pack.js";
 import {
@@ -242,7 +242,7 @@ function bound(
 }
 
 function hashOf(text: string) {
-  return createHash("sha256").update(text).digest("base64url").slice(0, 22);
+  return hash(text, 22);
 }
 
 function digest(value: unknown, isPrivate: boolean) {
@@ -744,16 +744,9 @@ function freshToken(island: Island, checked: Map<unknown, boolean>) {
     }
     values[name] = value;
   }
-  const context: SentContext = [];
-  for (const [key, value] of island.context) {
-    if (typeof key === "string" && KIT_CONTEXTS.has(key)) {
-      continue;
-    }
-    const name = nameOf(key);
-    if (name == null || !sendable(value, checked)) {
-      return null;
-    }
-    context.push([typeof key === "symbol", name, value]);
+  const { kept: context, dropped } = sendableContexts(island.context, checked);
+  if (dropped.length > 0) {
+    return null;
   }
   if (!dev && keys.isRandom) {
     warnOnce("fresh-key", () =>
@@ -1371,10 +1364,13 @@ function nameOf(key: unknown) {
   return typeof key === "symbol" ? Symbol.keyFor(key) : undefined;
 }
 
-function contextsOf(island: Shell, checked: Map<unknown, boolean>) {
+function sendableContexts(
+  context: Map<unknown, unknown>,
+  checked: Map<unknown, boolean>,
+) {
   const kept: SentContext = [];
   const dropped: Array<string> = [];
-  for (const [key, value] of island.context) {
+  for (const [key, value] of context) {
     if (typeof key === "string" && KIT_CONTEXTS.has(key)) {
       continue;
     }
@@ -1385,6 +1381,11 @@ function contextsOf(island: Shell, checked: Map<unknown, boolean>) {
     }
     kept.push([typeof key === "symbol", name, value]);
   }
+  return { kept, dropped };
+}
+
+function contextsOf(island: Shell, checked: Map<unknown, boolean>) {
+  const { kept, dropped } = sendableContexts(island.context, checked);
   if (dev && dropped.length > 0) {
     warnOnce(`contexts:${dropped.join(", ")}`, () =>
       console.warn(
@@ -1999,9 +2000,7 @@ async function gatherFor(
   }
   outcome("ran");
   const work = async () => gatherFresh(target, event);
-  const { status, found } = isKnown
-    ? await work()
-    : await turns.pass(work);
+  const { status, found } = isKnown ? await work() : await turns.pass(work);
   if (status === 200 && found.length > 0) {
     freshPages.add(page);
     bound(freshPages, PAGES);
