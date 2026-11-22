@@ -131,6 +131,17 @@ test.describe("deferred and client islands", () => {
     expect(text).toContain("deferred 299");
     expect(text).toMatch(/client 299|client heading/u);
   });
+
+  test("find in page brings in a client island that has an outline", async ({
+    page,
+  }) => {
+    await page.goto(seeded());
+    await hydrated(page);
+    const press = page.getByTestId("client-press");
+    await expect(press).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(press).toBeAttached();
+  });
 });
 
 test.describe("tables", () => {

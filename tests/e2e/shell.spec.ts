@@ -82,6 +82,17 @@ test.describe("pages with csr = false", () => {
     expect(errors).toStrictEqual([]);
   });
 
+  test("find in page brings in a client island that has an outline", async ({
+    page,
+  }) => {
+    await page.goto(seeded("/shell"));
+    await page.waitForLoadState("networkidle");
+    const client = page.getByTestId("shell-client-press");
+    await expect(client).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(client).toBeAttached();
+  });
+
   test("speculation rules are added where SvelteKit doesn't route", async ({
     page,
   }) => {
