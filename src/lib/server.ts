@@ -5,13 +5,7 @@ import { building, dev, version } from "$app/env";
 import { asset } from "$app/paths";
 import { getRequestEvent } from "$app/server";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Buffer } from "node:buffer";
-import {
-  createHmac,
-  randomBytes,
-  randomUUID,
-  timingSafeEqual,
-} from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { render } from "svelte/server";
 import type {
   Adopted,
@@ -26,11 +20,11 @@ import type { RebuildOptions } from "./rebuild.js";
 import type { Store } from "./stores.js";
 import type { SentContext, SentIsland } from "./wire.js";
 import { coded } from "./errors.js";
+import { exemplarStore } from "./exemplars.js";
 import Frame from "./frame.svelte";
 import { hash } from "./hash.js";
 import { ROWS, STREAM, SWAP } from "./inline.js";
 import { bound, weighed } from "./lru.js";
-import { outline } from "./outline.js";
 import { isPackable, pack, plainKey } from "./pack.js";
 import {
   deserialize,
@@ -45,8 +39,7 @@ import {
 } from "./part.js";
 import { deadline, gate, REBUILD_DEFAULTS, rebuilds } from "./rebuild.js";
 import { needsOf, reading, STREAMED, trackReadsWith } from "./runtime.js";
-import { nearest, sized } from "./sizes.js";
-import { skeletonize } from "./skeleton.js";
+import { isKeyRandom, signed, useKeys, verified } from "./signing.js";
 import { fallback } from "./skeletons.js";
 import { startTracing, traced, tracedAsync } from "./trace.js";
 import { CSR_GLOBAL, PAYLOAD_ID, SCOPE_KEY, STREAM_CALL } from "./wire.js";
@@ -87,11 +80,7 @@ const TOKEN = "x-svelte-islands-token";
 const FRESH = "x-svelte-islands-fresh";
 const PRIVATE = "private, no-store";
 const SHAPES = "skeletons.json";
-const NAMES = "skeleton-names";
 const FILE = /^[\w-]{22}(?:\.json|\.html)?$/u;
-const RELEARN = 10 * 60_000;
-const OUTLINES = 4096;
-const HOLLOW = 3;
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const MIN_COMPRESSED = 1024;
 const SETTLE = 1000;
@@ -151,9 +140,6 @@ const byContent = weighed<Digest>(
   (key, made) => key.length + made.text.length,
   () => DIGESTS_LIMIT,
 );
-type Exemplar = { html: string; at: number; version: string };
-const exemplars = new Map<string, Map<string, Exemplar>>();
-const asked = new Set<string>();
 const waiting = new Map<string, Map<string, Digest>>();
 const gathering = new Map<string, Array<Fresh>>();
 const requests = new WeakMap<
@@ -179,11 +165,8 @@ trackReadsWith(() => streamReads.getStore());
 const warned = new Set<string>();
 const WARNINGS = 256;
 const PAGES = 4096;
-const VIEWS = 256;
 const freshPages = new Set<string>();
 const barren = new Map<string, number>();
-const outlines = new Map<string, string>();
-const hollow = new Map<string, { count: number; at: number }>();
 export type Speculation = "prefetch" | "prerender" | false;
 type Prepare = (
   request: { url: URL; headers: Headers },
@@ -215,7 +198,6 @@ const config: {
   viewTransitions: false,
   streamTimeout: 10_000,
 };
-const state: { names: Promise<unknown> | null } = { names: null };
 const recent = weighed<string>(
   (_, text) => text.length,
   () => (building ? Infinity : config.memory),
@@ -230,6 +212,12 @@ const squeezed = weighed<{
 const limits = () => config.rebuild ?? REBUILD_DEFAULTS;
 const turns = gate(limits);
 const rebuild = rebuilds<Map<string, Digest>>(limits, { turns });
+const skeletons = exemplarStore({
+  store: () => config.store,
+  write: (key, text) => {
+    write(key, text, current());
+  },
+});
 
 function hashOf(text: string) {
   return hash(text, 22);
@@ -316,162 +304,11 @@ function warnOnce(key: string, log: () => void) {
   log();
 }
 
-function stored(known: Map<string, Exemplar>) {
-  return Object.fromEntries(
-    known
-      .entries()
-      .map(([key, found]) => [
-        key,
-        { html: found.html, version: found.version },
-      ]),
-  );
-}
-
-function learned(found: Exemplar | undefined, isOwn: boolean): Learned | null {
-  return found == null
-    ? null
-    : { html: found.html, isBorrowed: !isOwn || found.version !== version };
-}
-
-function examplesOf(name: string) {
-  let known = exemplars.get(name);
-  if (known == null) {
-    known = new Map();
-    exemplars.set(name, known);
-  }
-  return known;
-}
-
-function attempt(html: () => string | null) {
-  try {
-    const rendered = html();
-    return rendered == null || rendered.includes("island-fallback")
-      ? null
-      : skeletonize(rendered);
-  } catch {
-    return null;
-  }
-}
-
-function outlined(identity: string, html: () => string | null, view?: string) {
-  const found = outlines.get(identity);
-  if (found != null) {
-    return found;
-  }
-  const seen = view == null ? null : hollow.get(view);
-  if (seen != null && seen.count >= HOLLOW && Date.now() - seen.at < RELEARN) {
-    return "";
-  }
-  let made = "";
-  try {
-    made = outline(html() ?? "");
-  } catch {
-    made = "";
-  }
-  if (view != null) {
-    if (made === "") {
-      hollow.set(view, { count: (seen?.count ?? 0) + 1, at: Date.now() });
-      bound(hollow, PAGES);
-    } else {
-      hollow.delete(view);
-    }
-  }
-  outlines.set(identity, made);
-  bound(outlines, OUTLINES);
-  return made;
-}
-
-async function recallAll() {
-  const { store } = config;
-  if (store == null) {
-    return;
-  }
-  const recallNames = async () => {
-    const text = await store.get(NAMES);
-    const parsed: unknown = text == null ? null : JSON.parse(text);
-    await Promise.all(
-      (Array.isArray(parsed) ? parsed : []).flatMap((name: unknown) =>
-        typeof name === "string" ? [recall(name)] : [],
-      ),
-    );
-  };
-  state.names ??= quietly(recallNames());
-  await state.names;
-}
-
-async function index() {
-  await recallAll();
-  await config.store?.set(NAMES, JSON.stringify(exemplars.keys().toArray()));
-}
-
 function current() {
   try {
     return getRequestEvent();
   } catch {
     return null;
-  }
-}
-
-function learn(
-  name: string,
-  key: string,
-  html: () => string | null,
-  bytes: number | null = null,
-): Learned | null {
-  const known = examplesOf(name);
-  const own = sized(key, bytes);
-  const found = known.get(own);
-  if (found?.version === version && Date.now() - found.at < RELEARN) {
-    return learned(found, true);
-  }
-  const shaped = attempt(html);
-  if (shaped == null || shaped === "") {
-    return found == null
-      ? learned(
-          nearest((near) => known.get(near), key, bytes),
-          false,
-        )
-      : learned(found, true);
-  }
-  const isNew = known.size === 0;
-  known.delete(own);
-  known.set(own, { html: shaped, at: Date.now(), version });
-  bound(known, VIEWS);
-  if (found?.html !== shaped || found.version !== version) {
-    write(`skeletons:${name}`, JSON.stringify(stored(known)), current());
-  }
-  if (isNew) {
-    void quietly(index());
-  }
-  return { html: shaped, isBorrowed: false };
-}
-
-async function recall(name: string) {
-  const { store } = config;
-  if (store == null || asked.has(name)) {
-    return;
-  }
-  asked.add(name);
-  try {
-    const text = await store.get(`skeletons:${name}`);
-    const parsed: unknown = text == null ? null : JSON.parse(text);
-    if (typeof parsed !== "object" || parsed == null) {
-      return;
-    }
-    const known = examplesOf(name);
-    for (const [key, found] of Object.entries(parsed)) {
-      const html: unknown = Reflect.get(new Object(found), "html");
-      const made: unknown = Reflect.get(new Object(found), "version");
-      if (
-        typeof html === "string" &&
-        typeof made === "string" &&
-        !known.has(key)
-      ) {
-        known.set(key, { html, at: 0, version: made });
-      }
-    }
-  } catch {
-    asked.delete(name);
   }
 }
 
@@ -639,40 +476,6 @@ export function registerFresh(bodies: Record<string, () => Promise<Body>>) {
   }
 }
 
-const keys: {
-  sign: Buffer | null;
-  accepted: Array<Buffer>;
-  isRandom: boolean;
-} = { sign: null, accepted: [], isRandom: true };
-
-function signingKey() {
-  if (keys.sign == null) {
-    keys.sign = randomBytes(32);
-    keys.accepted = [keys.sign];
-  }
-  return keys.sign;
-}
-
-function signed(payload: string) {
-  return createHmac("sha256", signingKey()).update(payload).digest("base64url");
-}
-
-function verified(token: string) {
-  const dot = token.lastIndexOf(".");
-  if (dot === -1) {
-    return null;
-  }
-  const payload = token.slice(0, dot);
-  const given = Buffer.from(token.slice(dot + 1), "base64url");
-  for (const key of keys.accepted) {
-    const expected = createHmac("sha256", key).update(payload).digest();
-    if (given.length === expected.length && timingSafeEqual(given, expected)) {
-      return Buffer.from(payload, "base64url").toString("utf8");
-    }
-  }
-  return null;
-}
-
 type Token = {
   r: string;
   m: string;
@@ -704,7 +507,7 @@ function freshToken(island: Island, checked: Map<unknown, boolean>) {
   if (dropped.length > 0) {
     return null;
   }
-  if (!dev && keys.isRandom) {
+  if (!dev && isKeyRandom()) {
     warnOnce("fresh-key", () =>
       console.warn(
         coded(
@@ -722,10 +525,7 @@ function freshToken(island: Island, checked: Map<unknown, boolean>) {
     s: island.scope == null ? null : values,
     c: context,
   };
-  const payload = Buffer.from(serialize(token, true), "utf8").toString(
-    "base64url",
-  );
-  return `${payload}.${signed(payload)}`;
+  return signed(serialize(token, true));
 }
 
 function shellHtml(
@@ -979,7 +779,7 @@ async function streamed(
       );
     }
     if (!origin.isPrivate && !reads.values().some((read) => read.isPrivate)) {
-      learn(origin.name, key, () => rendered, origin.bytes);
+      skeletons.learn(origin.name, key, () => rendered, origin.bytes);
     }
     return `<template data-island-for="${file}"${attribute("data-island-needs", needsOf(reads, origin))}>${rendered}</template>`;
   } catch (error) {
@@ -1084,7 +884,7 @@ function outlineFor(
   html: () => string | null,
   view?: string,
 ) {
-  return outlined(`${config.vary(event)}:${identity}`, html, view);
+  return skeletons.outlined(`${config.vary(event)}:${identity}`, html, view);
 }
 
 function awaited(error: unknown, name: string) {
@@ -1115,8 +915,8 @@ provide(() => {
     render: (body, value, context, prefix) =>
       render(Frame, { props: { body, value }, context, idPrefix: prefix }).body,
     skeleton: (name, key, html, bytes) => {
-      void recall(name);
-      return learn(
+      void skeletons.recall(name);
+      return skeletons.learn(
         name,
         key,
         () => {
@@ -1127,13 +927,8 @@ provide(() => {
       );
     },
     shape: (name) => {
-      void recall(name);
-      const known = exemplars.get(name);
-      const found =
-        known == null
-          ? undefined
-          : nearest((near) => known.get(near), name, null);
-      return learned(found, found != null && found === known?.get(name));
+      void skeletons.recall(name);
+      return skeletons.shape(name);
     },
     adopt: (island) => adopt(event, scope, island),
   };
@@ -1718,18 +1513,7 @@ async function encoded(file: string, text: string, event: RequestEvent) {
 }
 
 async function shapes(event: RequestEvent) {
-  await recallAll();
-  const all: Record<string, string> = {};
-  const older: Array<string> = [];
-  for (const known of exemplars.values()) {
-    for (const [key, found] of known) {
-      all[key] = found.html;
-      if (found.version !== version) {
-        older.push(key);
-      }
-    }
-  }
-  const text = JSON.stringify({ shapes: all, older });
+  const text = JSON.stringify(await skeletons.shapes());
   const hash = hashOf(text);
   return encodedResponse(
     text,
@@ -2221,11 +2005,7 @@ export function islandsHandle({
   readers?: Record<string, unknown>;
 } = {}): Handle {
   const given = (key == null ? [] : [key].flat()).filter((each) => each !== "");
-  if (given.length > 0) {
-    keys.accepted = given.map((each) => Buffer.from(each, "utf8"));
-    keys.sign = keys.accepted[0] ?? null;
-    keys.isRandom = false;
-  }
+  useKeys(given);
   for (const [name, value] of Object.entries(readers)) {
     if (!isReader(value)) {
       continue;
