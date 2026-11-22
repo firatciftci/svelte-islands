@@ -1,8 +1,16 @@
 import type { AST } from "svelte/compiler";
 import MagicString from "magic-string";
 import type { Node } from "./ast.js";
-import { asNode, children, isComponent, isNode, nodesOf } from "./ast.js";
-import { fresh, LIVE_NODES, LIVE_SOURCE, STYLESHEET } from "./extract.js";
+import {
+  asNode,
+  children,
+  fresh,
+  isComponent,
+  isNode,
+  nodesOf,
+} from "./ast.js";
+import { LIVE_NODES, LIVE_SOURCE } from "./extract.js";
+import { STYLESHEET } from "./page-script.js";
 
 export type StaticFacts = { components: Map<string, string> };
 

@@ -72,3 +72,26 @@ export function children(node: Node): Array<Node> {
   }
   return found;
 }
+
+const FUNCTIONS = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+]);
+
+export function isFunction(node: Node) {
+  return FUNCTIONS.has(node.type);
+}
+
+export function fresh(base: string, code: string) {
+  let name = base;
+  while (
+    new RegExp(
+      String.raw`\b${name.replaceAll("$", String.raw`\$`)}\b`,
+      "u",
+    ).test(code)
+  ) {
+    name += "_";
+  }
+  return name;
+}
