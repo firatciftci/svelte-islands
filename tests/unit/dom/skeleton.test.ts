@@ -7,16 +7,19 @@ import { html } from "./markup.ts";
 const RUNS = Number(process.env.FUZZ_RUNS ?? 300);
 const ELEMENT_NAME = /^[a-z][\w-]*$/iu;
 
-function isParsedLikeABrowser(element: Element) {
-  return [...element.querySelectorAll("*")].every((found) =>
-    ELEMENT_NAME.test(found.localName),
-  );
-}
-
 function elementOf(html: string) {
   const element = document.createElement("div");
   element.innerHTML = html;
   return element;
+}
+
+function isParsedLikeABrowser(element: Element) {
+  return (
+    elementOf(element.innerHTML).innerHTML === element.innerHTML &&
+    [...element.querySelectorAll("*")].every((found) =>
+      ELEMENT_NAME.test(found.localName),
+    )
+  );
 }
 
 const TABLE = `<table><thead><tr><th>Harbor</th><th>Departures</th></tr></thead><tbody>${Array.from(
