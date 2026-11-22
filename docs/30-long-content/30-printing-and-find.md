@@ -13,7 +13,7 @@ Browsers do not wait for asynchronous work after `beforeprint`, so the library u
 
 ## Find in page
 
-When someone presses Ctrl+F or Cmd+F, islands start loading as they would on scroll, and `unroll` lists keep growing, so their text becomes searchable.
+When someone presses Ctrl+F or Cmd+F, islands start loading as they would on scroll, and `unroll` lists keep growing, so their text becomes searchable. Islands that appear while the search is open load too. Browsers don't say when the find bar closes, so the library treats the search as over once the reader clicks or types in the page, or moves to another page.
 
 This has a limit that we can't get around: choosing Find from the browser's menu sends the page no event, so the library can't react to it.
 

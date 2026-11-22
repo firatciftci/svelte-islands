@@ -592,7 +592,11 @@ function listen() {
   addEventListener("beforeprint", () => {
     announce("print");
   });
+  addEventListener("pointerdown", () => {
+    state.findingOn = null;
+  });
   addEventListener("keydown", (event) => {
+    state.findingOn = null;
     if (
       !(event.ctrlKey || event.metaKey) ||
       event.defaultPrevented ||

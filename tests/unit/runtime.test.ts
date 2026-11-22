@@ -281,6 +281,24 @@ describe("find in page", () => {
     expect(later).toHaveBeenCalledWith("find");
   });
 
+  it("stops once the reader clicks or types in the page again", async () => {
+    const { whenWanted } = await fresh();
+    for (const event of [
+      new Event("pointerdown"),
+      Object.assign(new Event("keydown"), { key: "j" }),
+    ]) {
+      whenWanted(() => {});
+      pressFind();
+      for (const listener of listeners.get(event.type) ?? []) {
+        listener(event);
+      }
+      const later = vi.fn();
+      whenWanted(later);
+      await settled();
+      expect(later).not.toHaveBeenCalled();
+    }
+  });
+
   it("stops once the reader moves to another page", async () => {
     const { whenWanted } = await fresh();
     whenWanted(() => {});
