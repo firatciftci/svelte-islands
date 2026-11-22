@@ -7,8 +7,9 @@ import { flushSync, hydrate, mount, unmount } from "svelte";
 import { compile } from "svelte/compiler";
 import { render } from "svelte/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { parseComponent } from "#lib/ast.js";
 import { provideStatic } from "#lib/part.js";
-import { adoptStatics, parseComponent, staticFacts } from "#lib/statics.js";
+import { adoptStatics, staticFacts } from "#lib/statics.js";
 
 const RUNS = Number(process.env.FUZZ_RUNS ?? 40);
 const ROOT = path.resolve("tests/unit/dom/.fuzz-static");

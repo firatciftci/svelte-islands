@@ -26,6 +26,14 @@ export function parseSvelte(code: string, filename: string): AST.Root {
   return parse(code, { modern: true, filename });
 }
 
+export function parseComponent(code: string, filename: string) {
+  try {
+    return parseSvelte(code, filename);
+  } catch {
+    return null;
+  }
+}
+
 export function asNode(value: object): Node {
   return value as Node;
 }

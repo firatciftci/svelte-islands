@@ -17,16 +17,11 @@ import type { Extracted } from "./extract.js";
 import type { RebuildOptions } from "./rebuild.js";
 import type { Speculation } from "./server.js";
 import type { StaticFacts, StaticSite } from "./statics.js";
-import { parseSvelte } from "./ast.js";
+import { parseComponent } from "./ast.js";
 import { coded } from "./errors.js";
 import { digest, extract } from "./extract.js";
 import { csrRoutes } from "./routes.js";
-import {
-  adoptStatics,
-  componentImports,
-  parseComponent,
-  staticFacts,
-} from "./statics.js";
+import { adoptStatics, componentImports, staticFacts } from "./statics.js";
 
 const ISLAND = /[/\\]__(?:island|script)-[\w-]{10}-[^/\\]+\.svelte$/u;
 const BOOT = "virtual:svelte-islands/boot";
@@ -707,7 +702,7 @@ export function islands({
           const tree =
             code.includes("svelte-islands") ||
             (staticComponents && COMPONENT_IMPORT.test(code))
-              ? parseSvelte(code, id)
+              ? parseComponent(code, id)
               : null;
           const statics = await staticSites(
             code,

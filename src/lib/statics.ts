@@ -1,14 +1,7 @@
 import type { AST } from "svelte/compiler";
 import MagicString from "magic-string";
 import type { Node } from "./ast.js";
-import {
-  asNode,
-  children,
-  isComponent,
-  isNode,
-  nodesOf,
-  parseSvelte,
-} from "./ast.js";
+import { asNode, children, isComponent, isNode, nodesOf } from "./ast.js";
 import { fresh, LIVE_NODES, LIVE_SOURCE, STYLESHEET } from "./extract.js";
 
 export type StaticFacts = { components: Map<string, string> };
@@ -29,14 +22,6 @@ const BLOCKING = new Set([
   "SvelteHead",
   "SvelteOptions",
 ]);
-
-export function parseComponent(code: string, filename: string) {
-  try {
-    return parseSvelte(code, filename);
-  } catch {
-    return null;
-  }
-}
 
 function isReactive(node: Node): boolean {
   if (node.type === "Identifier" && (node.name as string).startsWith("$")) {

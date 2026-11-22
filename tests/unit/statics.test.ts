@@ -1,12 +1,8 @@
 import { compile } from "svelte/compiler";
 import { describe, expect, it } from "vitest";
+import { parseComponent } from "#lib/ast.js";
 import { extract } from "#lib/extract.js";
-import {
-  adoptStatics,
-  componentImports,
-  parseComponent,
-  staticFacts,
-} from "#lib/statics.js";
+import { adoptStatics, componentImports, staticFacts } from "#lib/statics.js";
 
 const FILE = "/app/src/lib/Card.svelte";
 

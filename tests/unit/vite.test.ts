@@ -451,6 +451,28 @@ describe("the Vite plugin", () => {
     }
   });
 
+  it("leaves a component it can't parse to Svelte's own error", async () => {
+    const plugins = islands();
+    const main = named(plugins, "svelte-islands");
+    call(
+      main,
+      "configResolved",
+      {},
+      { root: scratch(), command: "build", plugins },
+    );
+    const context = { environment: environment("client"), warn: vi.fn() };
+    const broken = `<script>\n  import { Island } from "svelte-islands";\n  import Card from "./Card.svelte";\n</script>\n\n<Card {</p>\n`;
+    expect(
+      await call(
+        main,
+        "transform",
+        context,
+        broken,
+        "/app/src/routes/+page.svelte",
+      ),
+    ).toBeNull();
+  });
+
   it("installs the handle and the transport into Kit's generated modules", () => {
     const hooks = named(islands(), "svelte-islands:hooks");
     const server = call(

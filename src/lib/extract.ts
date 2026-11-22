@@ -1669,11 +1669,12 @@ export type Extracted = {
  * Moves each island's snippet into its own module for the browser build, or
  * marks each island for the server build so shell pages can boot it.
  *
- * @param code The component's source.
- * @param root The parse of `code`, when the caller already has one.
- * @param filename The component's path, used for the island modules' paths.
- * @param name The component's path relative to the project, used for stable ids.
- * @param target Which build this is for.
+ * @param input The component and the build it's for.
+ * @param input.code The component's source.
+ * @param input.filename The component's path, used for the island modules' paths.
+ * @param input.root The parse of `code`, when the caller already has one.
+ * @param input.name The component's path relative to the project, used for stable ids.
+ * @param input.target Which build this is for.
  * @returns The rewritten component and its island modules, or `null` if it has no islands.
  */
 export function extract({
