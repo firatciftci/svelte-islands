@@ -9,7 +9,7 @@ engineStrict: true
 
 overrides:
   katex: ^0.19.1
-  minimatch: ^11.0.9
+  minimatch: ^11.0.13
 
 allowBuilds:
   esbuild: true
