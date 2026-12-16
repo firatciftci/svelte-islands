@@ -4,7 +4,6 @@ minimumReleaseAgeExclude:
   - pnpm
   - svelte
   - svelte-check
-  - svelte-eslint-parser@1.10.1
 
 engineStrict: true
 
